@@ -30,6 +30,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = 16 * 1024
+# version 71: the bridge's queue calls (docs/GROK_BOT_BRIDGE.md); POST with a JSON object
+BRIDGE_POSTS = {"/api/bridge/claim": "bridge_claim", "/api/bridge/reply": "bridge_reply",
+                "/api/bridge/ack": "bridge_ack", "/api/bridge/extend": "bridge_extend"}
 WRONG_TOKEN_DELAY_S = 0.25
 
 
@@ -152,9 +155,18 @@ def _make_handler(remote: RemoteControl) -> type[BaseHTTPRequestHandler]:
                         self._fail(400, "'wait' must be 0 or more seconds")
                         return
                     try:
-                        self._json(200, {"ok": True, **remote.bridge_events(after, wait_s)})
+                        consumer = (query.get("consumer") or [""])[0]
+                        self._json(200, {"ok": True, **remote.bridge_events(after, wait_s, consumer)})
                     except RemoteError as e:
                         self._fail(404, str(e))
+            elif parts.path == "/api/bridge/status":  # version 71: queue depth, consumer connected, settings
+                if self._gate(query, need_token=True):
+                    try:
+                        self._json(200, {"ok": True, **remote.bridge_status()})
+                    except RemoteError as e:
+                        self._fail(e.status, str(e))
+            elif parts.path in BRIDGE_POSTS:
+                self._fail(405, "use POST for this bridge call")
             elif parts.path.startswith("/api/") and parts.path[5:] in ACTIONS:
                 self._fail(405, "use POST for actions")
             else:
@@ -163,7 +175,8 @@ def _make_handler(remote: RemoteControl) -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:  # noqa: N802
             parts = urlsplit(self.path)
             query = parse_qs(parts.query)
-            if not (parts.path.startswith("/api/") and parts.path[5:] in ACTIONS):
+            bridge_call = BRIDGE_POSTS.get(parts.path)
+            if bridge_call is None and not (parts.path.startswith("/api/") and parts.path[5:] in ACTIONS):
                 self._fail(404, "not found")
                 return
             if not self._gate(query, need_token=True):
@@ -186,6 +199,17 @@ def _make_handler(remote: RemoteControl) -> type[BaseHTTPRequestHandler]:
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     self._fail(400, "the body is not valid JSON")
                     return
+            if bridge_call is not None:
+                if params is None:
+                    params = {}
+                if not isinstance(params, dict):
+                    self._fail(400, "the parameters must be a JSON object")
+                    return
+                try:
+                    self._json(200, {"ok": True, **getattr(remote, bridge_call)(params)})
+                except RemoteError as e:
+                    self._fail(e.status, str(e))
+                return
             try:
                 remote.submit(parts.path[5:], params, source="http")
             except RemoteError as e:

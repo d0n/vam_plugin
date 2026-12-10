@@ -208,8 +208,10 @@ class Companion:
                 self.engine_set.instances[kind] = instance
         self._clock = clock
         self.remote: Any = None  # remote.RemoteControl (version 31, off by default); its queue is run from tick()
-        # version 61: events for Grok Bot (ai.driver "grok_bot"), read over the remote's GET /api/bridge/events
-        self.bridge = bridge_module.BridgeQueue()
+        # version 61: events for Grok Bot (ai.driver "grok_bot"), read over the remote's GET /api/bridge/events;
+        # version 71: claim / lease / reply / ack and the direct fallback (config.json ai.bridge, docs/GROK_BOT_BRIDGE.md)
+        self.bridge = bridge_module.BridgeQueue(clock=clock)
+        self.bridge.configure(self.engine_set.ai.get("bridge"))
         self._driver_noted = ""
         settings, errors = apply_mic_config(MicSettings(), config.mic)
         for e in errors:
@@ -314,6 +316,7 @@ class Companion:
         if self.remote is not None:
             self.remote.process(self)
         self._note_driver()
+        self._bridge_tick()
         self.process_events()
         self._watch_connection()
         self._update_mode()
@@ -359,7 +362,8 @@ class Companion:
         if requested != active:
             note = ("ai.driver is grok_bot, but the remote control's HTTP API is not open (config.json remote.enabled "
                     "and a token are needed): the direct method runs")
-        return {"requested": requested, "active": active, "note": note, "last_event": self.bridge.last_id}
+        return {"requested": requested, "active": active, "note": note, "last_event": self.bridge.last_id,
+                "fallback_direct": self.bridge.settings.fallback_direct}
 
     def _note_driver(self) -> None:
         info = self.driver_info()
@@ -377,6 +381,27 @@ class Companion:
     @property
     def bridge_active(self) -> bool:
         return self.driver == bridge_module.GROK_BOT
+
+    def _bridge_tick(self) -> None:
+        """Version 71: lease expiry and deadlines of the bridge queue; what nobody answered in time is answered here
+        (the direct method), so the character never stays silent (ai.bridge.fallback_direct, default true)."""
+        self.bridge.configure(self.engine_set.ai.get("bridge"))
+        for event in self.bridge.due():
+            self.bridge_fallback(event)
+
+    def bridge_fallback(self, event: dict[str, Any]) -> None:
+        text = str(event.get("text") or "").strip()
+        if not text:
+            return
+        log.warning("Grok Bot bridge: no answer for event %s in time (consumer %s) - this app answers it itself "
+                    "(direct method): %r", event.get("id"), "connected" if self.bridge.status()["consumer_connected"]
+                    else "not connected", _short(text))
+        t0 = self._clock()
+        if self.background_turns:
+            self._submit("bridge_fallback", text, t0)
+            return
+        for step in self._turn("bridge_fallback", text, self._generation, t0):
+            self._apply(step)
 
     # -- modes -----------------------------------------------------------------------------
 
@@ -1452,8 +1477,11 @@ class Companion:
         if kind == "say":
             yield from self._say_steps(*data)
             return
+        if kind == "bridge_fallback" and self.muted:  # version 71: muted since the words were queued
+            log.info("Muted: no direct answer for the bridge event %r", _short(str(data)))
+            return
         turn = Turn(kind, **(_pcm_stats(data, self.cfg.sample_rate) if kind == "audio" and logsetup.is_verbose()
-                             else {"text": str(data)} if kind == "text" else {}))
+                             else {"text": str(data)} if kind in ("text", "bridge_fallback") else {}))
         if t0 is not None:
             turn.latency = LatencyTrace(t0, "chain")
         self.emotion.begin_answer()
@@ -1480,6 +1508,9 @@ class Companion:
                 text = str(data)
                 if kind == "text":
                     yield ("status", f"Question (typed): {_short(text)}")
+                elif kind == "bridge_fallback":  # version 71: mute words and pose commands were handled when queued
+                    turn.step("bridge fallback", text=text, note="no answer from the bridge consumer in time")
+                    yield ("status", f"No answer from Grok Bot in time, answering directly: {_short(text)}")
             self._check(generation)
             if kind in ("audio", "text"):
                 # version 55: mute / unmute by voice, locally, before the pose gate and any AI request

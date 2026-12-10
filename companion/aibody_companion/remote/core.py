@@ -7,6 +7,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 from .. import __version__
+from ..bridge import ACK_RESULTS, BridgeError
 from ..vamjson import as_bool, as_number
 
 if TYPE_CHECKING:
@@ -33,8 +34,18 @@ ACTIONS: dict[str, str] = {
 }
 
 
+# version 71: what a bridge reply may run (POST /api/bridge/reply "actions"); not ask / event / ptt (they would loop back)
+REPLY_ACTIONS = ("say", "expression", "gesture", "pose", "stop")
+MAX_REPLY_ACTIONS = 10
+
+
 class RemoteError(ValueError):
-    """A request that cannot be run (bad parameters, unknown name, queue full). The message is shown to the caller."""
+    """A request that cannot be run (bad parameters, unknown name, queue full). The message is shown to the caller.
+    `status` is the HTTP status (400; 404 / 409 for bridge events that are unknown / already answered or claimed)."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
 
 
 def _text(params: dict[str, Any], key: str = "text") -> str:
@@ -112,6 +123,8 @@ class RemoteControl:
         # version 61: the Grok Bot bridge's event queue (bridge.BridgeQueue), set by cli.start_remote; read by
         # GET /api/bridge/events. None = no bridge (the route answers 404).
         self.bridge: Any = None
+        self._reply_lock = threading.Lock()
+        self._fallbacks: queue.Queue[dict[str, Any]] = queue.Queue()  # version 71: ack result "fallback"
         self._driver: dict[str, Any] = {"requested": "direct", "active": "direct", "note": "", "last_event": 0}
 
     # -- start / stop ------------------------------------------------------------------------------
@@ -177,18 +190,121 @@ class RemoteControl:
         sample = ", ".join(names[:12]) + (" ..." if len(names) > 12 else "")
         raise RemoteError(f"unknown {kind[:-1]} {name!r}; the character has: {sample}")
 
-    def submit(self, name: str, params: Any, source: str = "http") -> None:
-        """Validates an action and queues it for the main loop. Raises RemoteError."""
+    def _clean(self, name: str, params: Any) -> dict[str, Any]:
         clean = parse_action(name, params)
         with self._lock:
             if name == "expression":
                 clean["name"] = self._canonical("expressions", clean["name"])
             elif name == "gesture":
                 clean["name"] = self._canonical("gestures", clean["name"])
+        return clean
+
+    def submit(self, name: str, params: Any, source: str = "http") -> None:
+        """Validates an action and queues it for the main loop. Raises RemoteError."""
+        clean = self._clean(name, params)
         try:
             self._queue.put_nowait((name, clean, source))
         except queue.Full:
             raise RemoteError("busy: too many actions waiting") from None
+        if name == "say" and self.bridge is not None and source in ("http", "osc"):
+            # version 71: a version 61 consumer answers with /api/say (no event id): that answers the oldest open
+            # user_said event, so the direct fallback does not speak a second answer
+            self.bridge.answer_oldest_open(by=f"/api/say ({source})")
+
+    # -- the bridge (version 71; docs/GROK_BOT_BRIDGE.md) -----------------------------------------------
+
+    def _need_bridge(self) -> Any:
+        if self.bridge is None:
+            raise RemoteError("the Grok Bot bridge is not available", 404)
+        return self.bridge
+
+    def bridge_status(self) -> dict[str, Any]:
+        bridge = self._need_bridge()
+        with self._lock:
+            driver = dict(self._driver)
+        return {"driver": driver, "bridge": bridge.status()}
+
+    def bridge_claim(self, params: dict[str, Any]) -> dict[str, Any]:
+        bridge = self._need_bridge()
+        wait = _number(params, "wait", 0.0, 0.0, 3600.0)
+        lease = _number(params, "lease", None, 0.0, 86400.0)
+        count = _number(params, "max", 10.0, 1.0, 50.0)
+        types = params.get("types")
+        if types is not None:
+            if isinstance(types, str):
+                types = [t.strip() for t in types.split(",") if t.strip()]
+            if not isinstance(types, list) or not all(isinstance(t, str) for t in types):
+                raise RemoteError("'types' must be a list of event types")
+            types = tuple(types)
+        events = bridge.claim(str(params.get("consumer") or ""), int(count or 10), float(wait or 0.0), lease, types)
+        with self._lock:
+            driver = dict(self._driver)
+        return {"events": events, "last_id": bridge.last_id, "driver": driver}
+
+    def bridge_extend(self, params: dict[str, Any]) -> dict[str, Any]:
+        bridge = self._need_bridge()
+        event_id = _event_id(params)
+        try:
+            event = bridge.extend(event_id, str(params.get("consumer") or ""), _number(params, "lease", None, 0.0, 86400.0),
+                                  _number(params, "answer_timeout", None, 0.0, 86400.0))
+        except BridgeError as e:
+            raise RemoteError(str(e), e.status) from None
+        return {"event": event}
+
+    def bridge_ack(self, params: dict[str, Any]) -> dict[str, Any]:
+        bridge = self._need_bridge()
+        event_id = _event_id(params)
+        result = str(params.get("result") or "done").strip().lower()
+        if result not in ACK_RESULTS:
+            raise RemoteError(f"'result' must be one of {', '.join(ACK_RESULTS)}")
+        try:
+            event = bridge.finish(event_id, str(params.get("consumer") or ""), result)
+        except BridgeError as e:
+            raise RemoteError(str(e), e.status) from None
+        if event["state"] == "fallback":
+            self._fallbacks.put(event)  # answered by the main loop (Companion.bridge_fallback)
+        return {"event": event}
+
+    def bridge_reply(self, params: dict[str, Any]) -> dict[str, Any]:
+        """POST /api/bridge/reply: the answer to one event (speech and / or body actions), accepted once."""
+        bridge = self._need_bridge()
+        event_id = _event_id(params)
+        consumer = str(params.get("consumer") or "")
+        actions: list[tuple[str, dict[str, Any]]] = []
+        for key in ("pose", "expression", "gesture"):  # shorthands, run before the words
+            value = params.get(key)
+            if value is None or value == "":
+                continue
+            actions.append((key, self._clean(key, {"name": value} if isinstance(value, str) else value)))
+        extra = params.get("actions") or []
+        if not isinstance(extra, list) or len(extra) > MAX_REPLY_ACTIONS:
+            raise RemoteError(f"'actions' must be a list of at most {MAX_REPLY_ACTIONS} objects")
+        for item in extra:
+            if not isinstance(item, dict) or str(item.get("action") or "") not in REPLY_ACTIONS:
+                raise RemoteError(f"every entry of 'actions' needs \"action\": one of {', '.join(REPLY_ACTIONS)}")
+            name = str(item["action"])
+            actions.append((name, self._clean(name, item.get("params") or {})))
+        if params.get("text") not in (None, ""):
+            actions.append(("say", parse_action("say", {"text": params.get("text"),
+                                                       "interrupt": params.get("interrupt", False)})))
+        done = as_bool(params.get("done", True))
+        if done is None:
+            raise RemoteError("'done' must be true/false")
+        with self._reply_lock:
+            try:
+                bridge.check_reply(event_id, consumer)
+            except BridgeError as e:
+                raise RemoteError(str(e), e.status) from None
+            if self._queue.qsize() + len(actions) > MAX_PENDING:
+                raise RemoteError("busy: too many actions waiting; reply again", 503)
+            try:
+                event = (bridge.finish(event_id, consumer, "done") if done
+                         else bridge.extend(event_id, consumer, _number(params, "lease", None, 0.0, 86400.0)))
+            except BridgeError as e:
+                raise RemoteError(str(e), e.status) from None
+            for name, clean in actions:
+                self._queue.put_nowait((name, clean, "bridge"))
+        return {"event": event, "actions": [name for name, _ in actions]}
 
     # -- main loop ---------------------------------------------------------------------------------
 
@@ -198,6 +314,13 @@ class RemoteControl:
         if self.enabled and now - self._last_status >= STATUS_INTERVAL_S:
             self._last_status = now
             self._publish(app)
+        while True:  # version 71: a consumer asked this app to answer an event itself
+            try:
+                event = self._fallbacks.get_nowait()
+            except queue.Empty:
+                break
+            if hasattr(app, "bridge_fallback"):
+                app.bridge_fallback(event)
         while True:
             try:
                 name, params, source = self._queue.get_nowait()
@@ -229,14 +352,16 @@ class RemoteControl:
                 "actions": dict(ACTIONS),
                 # version 61: direct method or Grok Bot bridge
                 "driver": app.driver_info() if hasattr(app, "driver_info") else dict(self._driver),
+                # version 71: queue depth, consumer connected / last poll (also GET /api/bridge/status)
+                "bridge": self.bridge.status() if self.bridge is not None else None,
             }
             self._driver = dict(self._status["driver"])
 
-    def bridge_events(self, after: int, wait_s: float) -> dict[str, Any]:
+    def bridge_events(self, after: int, wait_s: float, consumer: str = "") -> dict[str, Any]:
         """GET /api/bridge/events (version 61): the events after `after`, waiting up to wait_s for one."""
         if self.bridge is None:
             raise RemoteError("the Grok Bot bridge is not available")
-        events = self.bridge.since(after, wait_s)
+        events = self.bridge.since(after, wait_s, consumer)
         with self._lock:
             driver = dict(self._driver)
         return {"events": events, "last_id": self.bridge.last_id, "driver": driver}
@@ -284,6 +409,19 @@ class RemoteControl:
             for command in commands:
                 app.send(command)
         self._note(name + _brief(p), ok, note)
+
+
+def _event_id(params: dict[str, Any]) -> int:
+    value = params.get("id")
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise RemoteError("'id' must be the event id (a whole number)")
+    try:
+        number = int(str(value).strip())
+    except ValueError:
+        raise RemoteError("'id' must be the event id (a whole number)") from None
+    if number < 1:
+        raise RemoteError("'id' must be 1 or more")
+    return number
 
 
 def _brief(params: dict[str, Any]) -> str:

@@ -9,9 +9,6 @@ import re
 from pathlib import Path
 from unittest import TestCase
 
-from aibody_companion import __version__
-from aibody_companion import setup as first_start
-
 from .test_version68 import code, compiled_files
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,15 +24,8 @@ def src(name: str) -> str:
 
 
 class VersionTests(TestCase):
-    def test_version_70_everywhere(self):
-        self.assertEqual(__version__, "70")
-        self.assertIn('PluginVersion = "70"', src("AIBody.cs"))
-        self.assertIn('version = "70"', (ROOT / "companion" / "pyproject.toml").read_text())
-        self.assertEqual(json.loads((ROOT / "packaging" / "AIBody.json").read_text())["version"], 70)
-        self.assertTrue(re.search(r"d0n\.AIBody\.70:", first_start.TEMPLATE.read_text()))
-        self.assertIn("AIBody companion app 70 (example)", (ROOT / "examples" / "config.json").read_text(encoding="utf-8"))
-        self.assertIn("Status: version 70, package `d0n.AIBody.70.var`, release `v70`", (ROOT / "README.md").read_text(encoding="utf-8"))
-        notes = (ROOT / "docs" / "RELEASE_NOTES_NEXT.md").read_text(encoding="utf-8")
+    def test_version_70_is_history(self):
+        notes = (ROOT / "docs" / "RELEASE_NOTES_V70.md").read_text(encoding="utf-8")
         for s in ("Release notes of version 70", "In-game VaM log only when Verbose is on",
                   "no voice-pipeline fix", "unchanged since v59", "T128"):
             self.assertIn(s, notes)

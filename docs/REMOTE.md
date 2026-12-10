@@ -46,11 +46,11 @@ POST bodies are JSON objects (`Content-Type: application/json`, at most 16 KB). 
 | `POST /api/expression` | `name`, `intensity` (1.0), `blend` (0.4 s), `hold` (seconds, optional) | shows the expression |
 | `POST /api/gesture` | `name` | plays the gesture |
 | `POST /api/pose` | `name` | runs a **pose command** (version 32): `name` is the command text (e.g. `Sit Down`) and goes through the same exact-match gate as typed input; anything else (`please sit down`, a pose name that is not a command) is refused and logged; version 59: every command runs (a missing or broken pose gets a substitute pose in the plugin) |
-| `POST /api/look` | `target` (`client`, `camera`, `forward`, `away`, `off`, `atom`), `atom` (atom name), `seconds` (0 = until changed) | directs the eyes |
 | `POST /api/stop` | | stops speaking and drops the answer being prepared |
 | `POST /api/event` | `text` | tells the AI about a scene event (like the plugin's *Scene event*) |
 | `POST /api/ptt` | `action`: `start`, `stop`, `toggle` | push-to-talk (microphone mode must be `ptt`) |
-| `GET /api/bridge/events` | `after` (last id you have, 0), `wait` (seconds, 0-25) | version 61, the Grok Bot bridge: what the user said (`user_said`) and scene events (`scene_event`) after `after`, `last_id`, `driver`; filled only with `ai.driver` `grok_bot` (see [GROK_BOT_BRIDGE.md](GROK_BOT_BRIDGE.md)) |
+| `GET /api/bridge/events` | `after` (last id you have, 0), `wait` (seconds, up to `ai.bridge.poll_timeout_max_s`, 60; 25 up to version 70) | version 61, the Grok Bot bridge: what the user said (`user_said`) and scene events (`scene_event`) after `after`, `last_id`, `driver`; filled only with `ai.driver` `grok_bot` (see [GROK_BOT_BRIDGE.md](GROK_BOT_BRIDGE.md)) |
+| `GET /api/bridge/status`, `POST /api/bridge/claim` / `reply` / `ack` / `extend` | see [GROK_BOT_BRIDGE.md](GROK_BOT_BRIDGE.md) | version 71: the bridge queue with claims, leases, one reply per event and the direct fallback |
 
 ```
 curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \

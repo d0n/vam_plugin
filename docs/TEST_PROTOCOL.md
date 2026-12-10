@@ -984,6 +984,13 @@ Report: a pose whose limbs look different from the file, a body that drifts away
 5. If VaM still crashes, note the time and keep the crash dump (`%LOCALAPPDATA%\CrashDumps`) and VaM's `output_log.txt`: the crash is then not caused by the IdlePoser code (compare with v62, T117).
 Report: a crash (with the time), an Idle movement section, an IdlePoser added by AIBody, a config.json error about the old keys.
 
+## T129 – Grok Bot bridge queue, the character never stays silent (version 71)
+1. Install v71 (remove older `d0n.AIBody.*.var`). In `config.json` set `ai.driver` `grok_bot` and `remote.enabled` `true`, start AIBody Companion, then VaM, load AI-Buddy from `d0n.AIBody.71`. Run no consumer. Say something: after about 3 s (`ai.bridge.no_consumer_timeout_s`) she answers with the normal direct method; the console has `Grok Bot bridge: no answer for event ... - this app answers it itself`.
+2. On the same computer run `python tools/grok_bot_bridge_consumer.py --vam-root "<VaM>" --echo`. Say something: she answers `Du hast gesagt: ...` (the consumer's reply), once, and no direct answer follows. `GET /api/bridge/status` shows `consumer_connected` true and `counts.answered` going up.
+3. Stop the consumer with Ctrl+C while it is waiting. Say something: the direct method answers again after about 3 s.
+4. Set `ai.driver` back to `direct` (restart the app): everything as in v70.
+Report: a silent utterance (nothing said within about `answer_timeout_s` = 60 s), a double answer, a console error from the bridge.
+
 ## T128 – In-game log only when Verbose is on; voice-path diagnostics (version 70)
 1. Install v70 (remove older `d0n.AIBody.*.var`). Start AIBody Companion, then VaM, load AI-Buddy from `d0n.AIBody.70`, allow plugins. Tab Config: **Verbose log** off. Use the plugin (apply a pose, press **Play test tone**, say something if the app is connected). The in-game VaM log has no new AIBody lines (no Origin reset, no Physics freeze, no Frame stall, no Mute, no audio, no Dollmaster).
 2. Switch **Verbose log** on. Apply a pose again: the in-game log shows the Origin reset / Physics freeze lines. Press **Play test tone** or have her speak: the in-game log has `[audio] ... received clip ...` and then either `playing` or the "did not start playing" error (with Speech volume and head-audio state). In the companion turn trace (same Verbose switch) a `voice path` line names the Windows default output device, the TTS WAV (path, size, length) or, if `ai.driver` is `grok_bot`, that this app does not synthesize TTS for that turn, and later `plugin: speech_started` / `speech_ended` / `audio_failed` with `played` and the device.

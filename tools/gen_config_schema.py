@@ -101,6 +101,9 @@ DESCRIPTIONS = {
     ("ai", "persona"): "Persona / system prompt for the language model (xAI: 'instructions')",
     ("ai", "language"): "'auto' or a language code (de, en, ...): STT bias and TTS language",
     ("ai", "fallback"): "Engines used when the selected one has no API key or a request fails",
+    ("ai", "bridge"): "Version 71: the Grok Bot bridge queue (ai.driver grok_bot), docs/GROK_BOT_BRIDGE.md. An utterance "
+                      "nobody claims within claim_timeout_s (no_consumer_timeout_s while no consumer polls) or answers "
+                      "within answer_timeout_s is answered by this app itself (direct method) if fallback_direct is true",
     ("ai", "xai"): "xAI (https://api.x.ai/v1): Grok via POST /v1/responses (stream), "
                    "STT POST /v1/stt, TTS POST /v1/tts",
     ("ai", "xai", "key_hint"): "Note for the reader (JSON has no comments): an xAI API key is required; the plugin field "

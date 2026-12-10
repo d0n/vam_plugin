@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "written_by": "AIBody companion app 70 (example)",
+  "written_by": "AIBody companion app 71 (example)",
   "connection": {
     "active": true,
     "network_active": true,
@@ -124,6 +124,17 @@
   "ai": {
     "mode": "qa",
     "driver": "direct",
+    "bridge": {
+      "fallback_direct": true,
+      "claim_timeout_s": 10.0,
+      "no_consumer_timeout_s": 3.0,
+      "answer_timeout_s": 60.0,
+      "lease_s": 30.0,
+      "poll_timeout_max_s": 60.0,
+      "consumer_seen_s": 15.0,
+      "event_ttl_s": 600.0,
+      "max_events": 200
+    },
     "persona": "You are a friendly, curious character living in a 3D scene. You talk with the user face to face. Answer briefly and naturally, in the language the user speaks.",
     "language": "de",
     "persona_name": "Anna",

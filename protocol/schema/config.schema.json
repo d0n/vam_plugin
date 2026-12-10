@@ -854,6 +854,142 @@
             "grok_bot"
           ]
         },
+        "bridge": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "fallback_direct": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false",
+                    "True",
+                    "False"
+                  ]
+                }
+              ],
+              "default": true
+            },
+            "claim_timeout_s": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0.5,
+                  "maximum": 600.0
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?\\s*$"
+                }
+              ],
+              "default": 10.0
+            },
+            "no_consumer_timeout_s": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 600.0
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?\\s*$"
+                }
+              ],
+              "default": 3.0
+            },
+            "answer_timeout_s": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 1.0,
+                  "maximum": 3600.0
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?\\s*$"
+                }
+              ],
+              "default": 60.0
+            },
+            "lease_s": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 1.0,
+                  "maximum": 3600.0
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?\\s*$"
+                }
+              ],
+              "default": 30.0
+            },
+            "poll_timeout_max_s": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 1.0,
+                  "maximum": 300.0
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?\\s*$"
+                }
+              ],
+              "default": 60.0
+            },
+            "consumer_seen_s": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 1.0,
+                  "maximum": 3600.0
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?\\s*$"
+                }
+              ],
+              "default": 15.0
+            },
+            "event_ttl_s": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 10.0,
+                  "maximum": 86400.0
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?\\s*$"
+                }
+              ],
+              "default": 600.0
+            },
+            "max_events": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 10000
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?\\s*$"
+                }
+              ],
+              "default": 200
+            }
+          },
+          "description": "Version 71: the Grok Bot bridge queue (ai.driver grok_bot), docs/GROK_BOT_BRIDGE.md. An utterance nobody claims within claim_timeout_s (no_consumer_timeout_s while no consumer polls) or answers within answer_timeout_s is answered by this app itself (direct method) if fallback_direct is true"
+        },
         "persona": {
           "type": "string",
           "default": "You are a friendly, curious character living in a 3D scene. You talk with the user face to face. Answer briefly and naturally, in the language the user speaks.",

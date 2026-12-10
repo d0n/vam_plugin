@@ -75,8 +75,9 @@ Name: "autostart"; Description: "Start with Windows"; Flags: unchecked
 ; the Grok Bot desktop app from the official release feed, install it silently per user (/S) and switch AIBody to the
 ; Grok Bot bridge (config.json ai.driver = grok_bot, remote.enabled = true); cloud = install nothing more, keep the direct
 ; method (Grok's cloud through the xAI API). See companion/aibody_companion/grok_bot_setup.py, docs/GROK_BOT_BRIDGE.md.
+; Version 71: "Install Grok Bot on this computer" has the unchecked flag as well (never pre-selected or recommended).
 Name: "grokbot"; Description: "Grok Bot (optional): let Grok Bot drive the character through a local bridge"; GroupDescription: "Optional, off by default:"; Flags: unchecked
-Name: "grokbot\local"; Description: "Install Grok Bot on this computer (download, about 200 MB) and use the Grok Bot bridge"; Flags: exclusive
+Name: "grokbot\local"; Description: "Install Grok Bot on this computer (download, about 200 MB) and use the Grok Bot bridge"; Flags: exclusive unchecked
 Name: "grokbot\cloud"; Description: "Grok's cloud only: install nothing more, keep the direct method"; Flags: exclusive unchecked
 
 [Files]

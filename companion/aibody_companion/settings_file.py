@@ -181,6 +181,23 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         # the localhost bridge of the remote control (needs remote.enabled; bridge.py, docs/GROK_BOT_BRIDGE.md). Back to
         # the direct method at any time: "direct" and restart the app.
         "driver": "direct",
+        # Version 71: the bridge's queue (ai.driver "grok_bot"): an event nobody claims within claim_timeout_s
+        # (no_consumer_timeout_s while no consumer polls at all) or that is not answered within answer_timeout_s is
+        # answered by this app itself (the direct method) when fallback_direct is true, so the character never stays
+        # silent. lease_s = default claim lease, poll_timeout_max_s = longest long-poll, consumer_seen_s = a consumer
+        # counts as connected that long after its last poll, event_ttl_s / max_events = how long / how many events are
+        # kept. See bridge.py LIMITS and docs/GROK_BOT_BRIDGE.md.
+        "bridge": {
+            "fallback_direct": True,
+            "claim_timeout_s": 10.0,
+            "no_consumer_timeout_s": 3.0,
+            "answer_timeout_s": 60.0,
+            "lease_s": 30.0,
+            "poll_timeout_max_s": 60.0,
+            "consumer_seen_s": 15.0,
+            "event_ttl_s": 600.0,
+            "max_events": 200,
+        },
         "persona": "You are a friendly, curious character living in a 3D scene. You talk with the user "
                    "face to face. Answer briefly and naturally, in the language the user speaks.",
         # the menu "Language" (tab Voice, 22.11.2026 Don): "auto" or a code of the xAI TTS list (languages.py);
@@ -317,6 +334,15 @@ RANGES: dict[tuple[str, str], tuple[float, float]] = {
     ("ai", "emotion", "fade_after_s"): (1.0, 120.0),
     ("ai", "emotion", "fade_seconds"): (0.2, 10.0),
     ("ai", "proactive", "idle_seconds"): (0.0, 3600.0),  # 0 = nudges off (proactive.py MIN_ACTIVE_S)
+    # version 71: the bridge's time limits (the same as bridge.LIMITS)
+    ("ai", "bridge", "claim_timeout_s"): (0.5, 600.0),
+    ("ai", "bridge", "no_consumer_timeout_s"): (0.0, 600.0),
+    ("ai", "bridge", "answer_timeout_s"): (1.0, 3600.0),
+    ("ai", "bridge", "lease_s"): (1.0, 3600.0),
+    ("ai", "bridge", "poll_timeout_max_s"): (1.0, 300.0),
+    ("ai", "bridge", "consumer_seen_s"): (1.0, 3600.0),
+    ("ai", "bridge", "event_ttl_s"): (10.0, 86400.0),
+    ("ai", "bridge", "max_events"): (10, 10000),
 }
 
 # Allowed values for some strings.
