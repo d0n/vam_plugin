@@ -8,7 +8,6 @@ import re
 import unittest
 from pathlib import Path
 
-from aibody_companion import __version__
 
 ROOT = Path(__file__).resolve().parents[2]
 ISS = ROOT / "packaging" / "companion" / "AIBodyCompanion.iss"
@@ -47,20 +46,12 @@ class InstallerCleanup(unittest.TestCase):
     def setUp(self):
         self.iss = ISS.read_text(encoding="utf-8")
 
-    def test_version_72_everywhere(self):
-        self.assertEqual(__version__, "72")
-        self.assertIn('PluginVersion = "72"', (ROOT / "src" / "AIBody" / "AIBody.cs").read_text(encoding="utf-8"))
-        self.assertIn('version = "72"', (ROOT / "companion" / "pyproject.toml").read_text(encoding="utf-8"))
-        self.assertEqual(json.loads((ROOT / "packaging" / "AIBody.json").read_text(encoding="utf-8"))["version"], 72)
-        self.assertIn("d0n.AIBody.72:", (ROOT / "examples" / "scenes" / "AI-Buddy.json").read_text(encoding="utf-8"))
-        self.assertIn("Status: version 72, package `d0n.AIBody.72.var`, release `v72`",
-                      (ROOT / "README.md").read_text(encoding="utf-8"))
-        notes = (ROOT / "docs" / "RELEASE_NOTES_NEXT.md").read_text(encoding="utf-8")
+    def test_version_72_is_history(self):
+        notes = (ROOT / "docs" / "RELEASE_NOTES_V72.md").read_text(encoding="utf-8")
         for s in ("Release notes of version 72", "AddonPackagesUserPrefs", "d0n.AIBody.72.prefs", "T130"):
             self.assertIn(s, notes)
         self.assertIn("## T130", (ROOT / "docs" / "TEST_PROTOCOL.md").read_text(encoding="utf-8"))
         self.assertIn("(version 72, release;", (ROOT / "docs" / "SPEC.md").read_text(encoding="utf-8"))
-        self.assertTrue((ROOT / "docs" / "RELEASE_NOTES_V71.md").exists())
 
     def test_crlf_kept(self):
         raw = ISS.read_bytes()

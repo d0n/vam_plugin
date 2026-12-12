@@ -984,6 +984,12 @@ Report: a pose whose limbs look different from the file, a body that drifts away
 5. If VaM still crashes, note the time and keep the crash dump (`%LOCALAPPDATA%\CrashDumps`) and VaM's `output_log.txt`: the crash is then not caused by the IdlePoser code (compare with v62, T117).
 Report: a crash (with the time), an Idle movement section, an IdlePoser added by AIBody, a config.json error about the old keys.
 
+## T131 – Grok Bot starts before AIBody Companion (version 73)
+1. Run `AIBody Companion Setup.exe` WITHOUT ticking the Grok Bot task (it is unchecked by default). The last page shows only **Launch AIBody Companion now** (no Grok Bot checkbox); Finish starts the companion as in v72.
+2. Run it again and tick **Grok Bot (optional)** > **Install Grok Bot on this computer**. After the Grok Bot download / install step, the last page shows **Start Grok Bot now (before AIBody Companion)** above **Launch AIBody Companion now**, both ticked. Click Finish: Grok Bot opens first, about 2 s later AIBody Companion; the setup closes without waiting for Grok Bot. The setup log (`%TEMP%\Setup Log <date> #<n>.txt`) has `Grok Bot: found ...` and `Grok Bot: started ...`.
+3. If Grok Bot could not be installed (offline), the Grok Bot checkbox is missing, the log has `Grok Bot: not found`, and AIBody Companion still starts.
+Report: Grok Bot starting after the companion or not at all although installed (with the Grok Bot install folder and exe name), a hanging setup, a Grok Bot checkbox without the Grok Bot task.
+
 ## T130 – Installer removes old packages and prefs (version 72)
 1. Put a few old files into a VaM folder: `AddonPackages/d0n.AIBody.60.var`, `AddonPackagesUserPrefs/d0n.AIBody.60.prefs`, `AddonPackagesUserPrefs/d0n.AIBody.66.prefs` (VaM writes these when you click Always Allow / Deny), and a decoy `AddonPackagesUserPrefs/other.Pack.1.prefs`.
 2. Run `AIBody Companion Setup.exe` (choose that VaM folder; the Grok Bot options stay unchecked). Afterwards `AddonPackages` holds `d0n.AIBody.72.var` and no other AIBody package, `AddonPackagesUserPrefs` has no other `d0n.AIBody.<n>.prefs` and the decoy is still there. The setup log (`%TEMP%\Setup Log <date> #<n>.txt`) has `Remove older AIBody packages`, `Remove older AIBody prefs: found ...` and a `Deleted ...` line per file.
