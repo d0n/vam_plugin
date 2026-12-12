@@ -23,6 +23,14 @@
 ;  - a running AIBody Companion is ended with taskkill before the files are replaced (PrepareToInstall): its tray
 ;    windows refused Restart Manager's close request, so the v43 setup looped on "files in use".
 ;    CloseApplications=force stays as a fallback. SetupLogging=yes: %TEMP%\Setup Log <date> #<n>.txt for every run.
+; Version 72 (Don 12.12.2026): the post-install cleanup also covers VaM's AddonPackagesUserPrefs folder.
+;    Only at ssPostInstall and only after the new package is in place with the bundled SHA-256 (PlacePackage), the setup
+;    removes (a) every other d0n.AIBody.<digits>.var in <VaM>\AddonPackages (as since v45) and (b) every other
+;    d0n.AIBody.<digits>.prefs in <VaM>\AddonPackagesUserPrefs (VaM's per-package Always Allow / Deny files; stale ones
+;    kept an old choice for versions that are gone). d0n.AIBody.<this version>.prefs stays; a missing AddonPackagesUserPrefs
+;    folder is only logged (never created); a file that cannot be deleted is logged and skipped; the prefs step runs in
+;    try / except so it cannot fail the setup; nothing else is touched, and the uninstaller still removes only
+;    d0n.AIBody.<digits>.var. The legacy names d0n.AIBodySession / AIBodyPerson / AIBodyPerson2 are not handled.
 #ifndef AppVersion
   #define AppVersion "0"
 #endif
@@ -189,6 +197,7 @@ end;
 const
   ThisVersion = '{#AppVersion}';
   ThisVar = '{#VarName}';
+  ThisPrefs = 'd0n.AIBody.{#AppVersion}.prefs';
   ThisVarSha256 = '{#VarSha256}';
 
 { The uninstall key Inno writes for this AppId (per user): DisplayVersion, the recorded VaM folder. }
@@ -214,22 +223,39 @@ begin
   Result := True;
 end;
 
-{ The own packages directly in <VamDir>\AddonPackages (file names only). }
-function OwnVars(const VamDir: String): TArrayOfString;
+{ Version 72: Prefix + digits + Ext (e.g. 'd0n.AIBody.' '.prefs'), digits only in the middle. }
+function IsNumberedName(const Name, Prefix, Ext: String): Boolean;
 var
-  Folder: String;
+  Middle: String;
+  I: Integer;
+begin
+  Result := False;
+  if Length(Name) <= Length(Prefix) + Length(Ext) then exit;
+  if CompareText(Copy(Name, 1, Length(Prefix)), Prefix) <> 0 then exit;
+  if CompareText(Copy(Name, Length(Name) - Length(Ext) + 1, Length(Ext)), Ext) <> 0 then exit;
+  Middle := Copy(Name, Length(Prefix) + 1, Length(Name) - Length(Prefix) - Length(Ext));
+  if Middle = '' then exit;
+  for I := 1 to Length(Middle) do
+    if (Middle[I] < '0') or (Middle[I] > '9') then exit;
+  Result := True;
+end;
+
+{ Version 72: file names directly in Folder (no sub folders) that are d0n.AIBody.<digits><Ext>. A missing folder gives
+  an empty list. }
+function ListOwn(const Folder, Ext: String): TArrayOfString;
+var
   Rec: TFindRec;
   N: Integer;
 begin
   N := 0;
   SetArrayLength(Result, 0);
-  if Trim(VamDir) = '' then exit;
-  Folder := AddBackslash(Trim(VamDir)) + 'AddonPackages';
-  if FindFirst(Folder + '\d0n.AIBody.*.var', Rec) then
+  if not DirExists(Folder) then exit;
+  if FindFirst(Folder + '\d0n.AIBody*' + Ext, Rec) then
   begin
     try
       repeat
-        if ((Rec.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0) and IsOwnVar(Rec.Name) then
+        if ((Rec.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0) and
+           IsNumberedName(Rec.Name, 'd0n.AIBody.', Ext) then
         begin
           SetArrayLength(Result, N + 1);
           Result[N] := Rec.Name;
@@ -240,6 +266,14 @@ begin
       FindClose(Rec);
     end;
   end;
+end;
+
+{ The own packages directly in <VamDir>\AddonPackages (file names only). }
+function OwnVars(const VamDir: String): TArrayOfString;
+begin
+  SetArrayLength(Result, 0);
+  if Trim(VamDir) = '' then exit;
+  Result := ListOwn(AddBackslash(Trim(VamDir)) + 'AddonPackages', '.var');
 end;
 
 function JoinNames(const Names: TArrayOfString): String;
@@ -275,6 +309,48 @@ begin
         Log('Could not delete ' + Folder + '\' + Names[I] + ' (VaM still running?)');
     end;
   if N = 0 then Log('No other d0n.AIBody.<n>.var in ' + Folder);
+end;
+
+{ Version 72: deletes the files of ListOwn(Folder, Ext) except the one named Keep. Logs every name; a file that
+  cannot be deleted is only logged. Returns the number deleted. }
+function DeleteListed(const Folder, Ext, Keep: String): Integer;
+var
+  Names: TArrayOfString;
+  I: Integer;
+begin
+  Result := 0;
+  Names := ListOwn(Folder, Ext);
+  for I := 0 to GetArrayLength(Names) - 1 do
+    if CompareText(Names[I], Keep) <> 0 then
+    begin
+      if DeleteFile(Folder + '\' + Names[I]) then
+      begin
+        Log('Deleted ' + Folder + '\' + Names[I]);
+        Result := Result + 1;
+      end
+      else
+        Log('Could not delete ' + Folder + '\' + Names[I] + ' (VaM still running?)');
+    end;
+end;
+
+{ Version 72: VaM's per-package Always Allow / Deny files <VamDir>\AddonPackagesUserPrefs\d0n.AIBody.<n>.prefs of every
+  version except KeepPrefs. A missing folder is not an error (VaM creates it on first use). }
+procedure DeleteOldPrefs(const VamDir, KeepPrefs: String);
+var
+  Folder: String;
+  Found: TArrayOfString;
+  N: Integer;
+begin
+  Folder := AddBackslash(Trim(VamDir)) + 'AddonPackagesUserPrefs';
+  if not DirExists(Folder) then
+  begin
+    Log('Remove older AIBody prefs: ' + Folder + ' does not exist yet; nothing to remove');
+    exit;
+  end;
+  Found := ListOwn(Folder, '.prefs');
+  Log('Remove older AIBody prefs: found ' + JoinNames(Found) + ' in ' + Folder + '; keeping ' + KeepPrefs);
+  N := DeleteListed(Folder, '.prefs', KeepPrefs);
+  Log('Remove older AIBody prefs: ' + IntToStr(N) + ' deleted');
 end;
 
 { The companion version this setup's AppId recorded (Inno writes DisplayVersion = AppVersion), '' = not installed. }
@@ -518,6 +594,12 @@ begin
   Log('Package: ' + NewVar + ' in place (SHA-256 checked)');
   Log('Remove older AIBody packages: found ' + JoinNames(OwnVars(Dir)) + '; keeping ' + ThisVar);
   DeleteOwnVars(Dir, ThisVar);
+  { Version 72: the prefs cleanup must never fail the setup (the new package is already in place). }
+  try
+    DeleteOldPrefs(Dir, ThisPrefs);
+  except
+    Log('Remove older AIBody prefs: ' + GetExceptionMessage());
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

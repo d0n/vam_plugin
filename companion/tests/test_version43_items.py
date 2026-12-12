@@ -61,7 +61,8 @@ class UninstallTests(TestCase):
         iss = (ROOT / "packaging" / "companion" / "AIBodyCompanion.iss").read_text(encoding="utf-8")
         self.assertIn("procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);", iss)
         self.assertIn("if CurUninstallStep <> usUninstall then exit;", iss)   # before [UninstallDelete] removes launcher.json
-        self.assertIn("FindFirst(Folder + '\\d0n.AIBody.*.var', Rec)", iss)
+        self.assertIn("FindFirst(Folder + '\\d0n.AIBody*' + Ext, Rec)", iss)
+        self.assertIn("Result := ListOwn(AddBackslash(Trim(VamDir)) + 'AddonPackages', '.var');", iss)
         body = iss[iss.index("function IsOwnVar"):iss.index("procedure DeleteOwnVars")]
         self.assertIn("(Middle[I] < '0') or (Middle[I] > '9')", body)
         self.assertIn("'Inno Setup CodeFile: VamDir'", iss)

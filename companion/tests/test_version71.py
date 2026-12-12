@@ -13,7 +13,7 @@ import time
 import unittest
 from pathlib import Path
 
-from aibody_companion import __version__, bridge, settings_file
+from aibody_companion import bridge, settings_file
 from aibody_companion.remote import RemoteControl
 from aibody_companion.remote import http_server as http_module
 from tests.fakes import FakeClock, FakePlugin
@@ -346,8 +346,10 @@ class ConsumerScriptTests(unittest.TestCase):
 
 
 class ReleaseV71Tests(unittest.TestCase):
-    def test_version(self):
-        self.assertEqual(__version__, "71")
+    def test_version_71_is_history(self):
+        notes = (ROOT / "docs" / "RELEASE_NOTES_V71.md").read_text(encoding="utf-8")
+        for needle in ("Release notes of version 71", "No-silence fallback", "T129"):
+            self.assertIn(needle, notes)
 
     def test_grok_bot_installer_tasks_are_unchecked(self):
         iss = (ROOT / "packaging/companion/AIBodyCompanion.iss").read_text(encoding="utf-8")

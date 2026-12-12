@@ -984,6 +984,13 @@ Report: a pose whose limbs look different from the file, a body that drifts away
 5. If VaM still crashes, note the time and keep the crash dump (`%LOCALAPPDATA%\CrashDumps`) and VaM's `output_log.txt`: the crash is then not caused by the IdlePoser code (compare with v62, T117).
 Report: a crash (with the time), an Idle movement section, an IdlePoser added by AIBody, a config.json error about the old keys.
 
+## T130 – Installer removes old packages and prefs (version 72)
+1. Put a few old files into a VaM folder: `AddonPackages/d0n.AIBody.60.var`, `AddonPackagesUserPrefs/d0n.AIBody.60.prefs`, `AddonPackagesUserPrefs/d0n.AIBody.66.prefs` (VaM writes these when you click Always Allow / Deny), and a decoy `AddonPackagesUserPrefs/other.Pack.1.prefs`.
+2. Run `AIBody Companion Setup.exe` (choose that VaM folder; the Grok Bot options stay unchecked). Afterwards `AddonPackages` holds `d0n.AIBody.72.var` and no other AIBody package, `AddonPackagesUserPrefs` has no other `d0n.AIBody.<n>.prefs` and the decoy is still there. The setup log (`%TEMP%\Setup Log <date> #<n>.txt`) has `Remove older AIBody packages`, `Remove older AIBody prefs: found ...` and a `Deleted ...` line per file.
+3. Delete the folder `AddonPackagesUserPrefs` and run the setup again: it succeeds, the log says `AddonPackagesUserPrefs does not exist yet`, the folder is not created.
+4. Start VaM, load AI-Buddy from `d0n.AIBody.72`, click **Always Allow** once: VaM writes `d0n.AIBody.72.prefs`; run the setup once more: that file stays.
+Report: a file left behind or a file removed that should have stayed, a setup error, a missing log line.
+
 ## T129 – Grok Bot bridge queue, the character never stays silent (version 71)
 1. Install v71 (remove older `d0n.AIBody.*.var`). In `config.json` set `ai.driver` `grok_bot` and `remote.enabled` `true`, start AIBody Companion, then VaM, load AI-Buddy from `d0n.AIBody.71`. Run no consumer. Say something: after about 3 s (`ai.bridge.no_consumer_timeout_s`) she answers with the normal direct method; the console has `Grok Bot bridge: no answer for event ... - this app answers it itself`.
 2. On the same computer run `python tools/grok_bot_bridge_consumer.py --vam-root "<VaM>" --echo`. Say something: she answers `Du hast gesagt: ...` (the consumer's reply), once, and no direct answer follows. `GET /api/bridge/status` shows `consumer_connected` true and `counts.answered` going up.
