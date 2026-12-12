@@ -984,6 +984,14 @@ Report: a pose whose limbs look different from the file, a body that drifts away
 5. If VaM still crashes, note the time and keep the crash dump (`%LOCALAPPDATA%\CrashDumps`) and VaM's `output_log.txt`: the crash is then not caused by the IdlePoser code (compare with v62, T117).
 Report: a crash (with the time), an Idle movement section, an IdlePoser added by AIBody, a config.json error about the old keys.
 
+## T132 – Grok Bot mode UI, idle poses, pose-apply freeze, Carina mute, Grok Bot exe (version 74)
+1. With `ai.driver` `direct`: the tabs are Voice, AI Character, Client Character, Dollmaster, Config; the Config tab shows **Mute AI**. Open the Voice tab, set `ai.driver` to `grok_bot` in config.json and press **Reload config.json** (Config tab) or reload the plugin: the Voice tab button disappears, the page shows AI Character, Config has no **Mute AI**. Back to `direct`: Voice and Mute AI return.
+2. Body tab: no **Idle pose pool** menu; idle poses only come from the AIBody poses. The **Idle pose interval (s)** slider goes down to 1.
+3. Turn **Freeze Motion and Sound** off in VaM, apply a pose: motion/sound pause for a moment, then Freeze Motion and Sound is off again. Turn it on, apply a pose: it stays on.
+4. With remote on: `curl -X POST -H "Authorization: Bearer <token>" -d '{"command":"Carina tranquilo"}' http://127.0.0.1:38438/api/mute` mutes (status shows muted, by remote), `{"command":"Carina según"}` unmutes.
+5. Set `ai.grok_bot_exe_path` to a wrong path and remove Grok Bot from PATH, run the setup with the Grok Bot option: "Start Grok Bot now" shows the "Grok Bot executable not found ..." message and the log has it; AIBody Companion still starts. With the right path Grok Bot starts first.
+Report: a Voice tab or Mute AI in Grok Bot mode, a second spoken answer to one utterance, Freeze Motion and Sound left on after a pose, a mute command that does nothing, an unclear Grok Bot error.
+
 ## T131 – Grok Bot starts before AIBody Companion (version 73)
 1. Run `AIBody Companion Setup.exe` WITHOUT ticking the Grok Bot task (it is unchecked by default). The last page shows only **Launch AIBody Companion now** (no Grok Bot checkbox); Finish starts the companion as in v72.
 2. Run it again and tick **Grok Bot (optional)** > **Install Grok Bot on this computer**. After the Grok Bot download / install step, the last page shows **Start Grok Bot now (before AIBody Companion)** above **Launch AIBody Companion now**, both ticked. Click Finish: Grok Bot opens first, about 2 s later AIBody Companion; the setup closes without waiting for Grok Bot. The setup log (`%TEMP%\Setup Log <date> #<n>.txt`) has `Grok Bot: found ...` and `Grok Bot: started ...`.

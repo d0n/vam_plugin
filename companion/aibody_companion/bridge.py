@@ -394,6 +394,27 @@ class BridgeQueue:
                     return int(e["id"])
         return 0
 
+    def drop_late_say(self, window_s: float = 30.0) -> int:
+        """Version 74 (SOP-39, no double replies): True-ish (the event id) when a /api/say without an event id arrives
+        while NO user_said event is open and the newest one was already answered by the direct fallback within window_s:
+        that /api/say is Grok Bot's late answer to the same utterance and must not be spoken a second time. Only the first
+        late /api/say per event is dropped (a later one is a new, proactive line). 0 = speak it."""
+        with self._cond:
+            now = self._clock()
+            newest = None
+            for e in self._events:
+                if not e["needs_answer"]:
+                    continue
+                if e["state"] in OPEN_STATES:
+                    return 0
+                newest = e
+            if newest is None or newest["state"] != FALLBACK or newest.get("_late_say_dropped"):
+                return 0
+            if now - float(newest.get("_finished", 0.0)) > window_s:
+                return 0
+            newest["_late_say_dropped"] = True
+            return int(newest["id"])
+
     def get(self, event_id: int) -> dict[str, Any]:
         with self._cond:
             return self._public(self._find(event_id))

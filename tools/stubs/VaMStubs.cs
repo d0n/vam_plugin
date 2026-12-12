@@ -14,6 +14,8 @@ using UnityEngine.UI;
 
 public partial class SuperController : MonoBehaviour
 {
+    public bool freezeAnimation;                     // E46 (vam-timeline, vam-devtools: read)
+    public void SetFreezeAnimation(bool freeze) { } // E46 (TittyMagic CalibrationHelper.cs, KeyboardShortcuts)
     public static SuperController singleton;
     public static void LogMessage(string m) { }                       // E9
     public static void LogError(string m) { }                         // E9, E12

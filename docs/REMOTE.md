@@ -49,6 +49,7 @@ POST bodies are JSON objects (`Content-Type: application/json`, at most 16 KB). 
 | `POST /api/stop` | | stops speaking and drops the answer being prepared |
 | `POST /api/event` | `text` | tells the AI about a scene event (like the plugin's *Scene event*) |
 | `POST /api/ptt` | `action`: `start`, `stop`, `toggle` | push-to-talk (microphone mode must be `ptt`) |
+| `POST /api/mute` | `muted`: `true`/`false`, or `command`: `"Carina tranquilo"` (mute) / `"Carina según"` (unmute; case and accents ignored) | version 74: mute / unmute the AI like the plugin's Mute AI (stops talking and listening); for the companion Carina's spoken switch words |
 | `GET /api/bridge/events` | `after` (last id you have, 0), `wait` (seconds, up to `ai.bridge.poll_timeout_max_s`, 60; 25 up to version 70) | version 61, the Grok Bot bridge: what the user said (`user_said`) and scene events (`scene_event`) after `after`, `last_id`, `driver`; filled only with `ai.driver` `grok_bot` (see [GROK_BOT_BRIDGE.md](GROK_BOT_BRIDGE.md)) |
 | `GET /api/bridge/status`, `POST /api/bridge/claim` / `reply` / `ack` / `extend` | see [GROK_BOT_BRIDGE.md](GROK_BOT_BRIDGE.md) | version 71: the bridge queue with claims, leases, one reply per event and the direct fallback |
 
@@ -98,3 +99,14 @@ Any program on this computer can send to it.
 - One character only (no character selector, no multi-character code).
 - No lip-sync or mouth-timeline control, no microphone audio, no file upload.
 - No remote access from other computers (put your own tunnel in front if you ever need it; that is your decision, not a setting).
+
+## Mute from Carina (version 74)
+
+`POST /api/mute` with the usual token (`Authorization: Bearer <remote.token>` or `X-AIBody-Token: <remote.token>`):
+
+```
+curl -X POST http://127.0.0.1:38438/api/mute -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"command": "Carina tranquilo"}'
+curl -X POST http://127.0.0.1:38438/api/mute -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"command": "Carina según"}'
+```
+
+`{"muted": true}` / `{"muted": false}` do the same. Any other `command` is refused with 400. The status (`GET /api/status`) shows the mute state and who set it (`remote: Carina tranquilo`).

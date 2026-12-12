@@ -2,12 +2,9 @@
 The Inno Setup script cannot run here; these tests pin its structure (the Windows CI job builds and installs it)."""
 from __future__ import annotations
 
-import json
 import re
 import unittest
 from pathlib import Path
-
-from aibody_companion import __version__
 
 ROOT = Path(__file__).resolve().parents[2]
 ISS = ROOT / "packaging" / "companion" / "AIBodyCompanion.iss"
@@ -31,61 +28,21 @@ def block(text: str, start: str, end: str) -> str:
 
 
 class GrokBotAutoStart(unittest.TestCase):
+    """Version 74 replaced the v73 Pascal lookup (FindGrokBotExe / GrokBotFound / GrokBotExe) by AIBody Companion.exe
+    --start-grok-bot (test_version74.GrokBotExe); what v73 introduced and still holds is pinned here."""
+
     def setUp(self):
         self.iss = ISS.read_text(encoding="utf-8")
         self.run = section(self.iss, "[Run]")
-        self.grok = next(l for l in self.run if l.startswith('Filename: "{code:GrokBotExe}"'))
+        self.grok = next(l for l in self.run if 'Description: "Start Grok Bot now (before AIBody Companion)"' in l)
         self.companion = next(l for l in self.run if 'Description: "Launch AIBody Companion now"' in l)
 
-    def test_grok_bot_entry_is_conditional(self):
-        self.assertIn("Tasks: grokbot" + chr(92) + "local;", self.grok)
-        self.assertIn("Check: GrokBotFound;", self.grok)
-        self.assertIn("AfterInstall: GrokBotStarted;", self.grok)
-        flags = self.grok.split("Flags:")[1].split()
-        self.assertEqual(sorted(flags), ["nowait", "postinstall", "skipifsilent"])   # never waits for Grok Bot to exit
-        self.assertNotIn("waituntilterminated", self.grok)
-
     def test_grok_bot_strictly_before_the_companion(self):
-        gi, ci = self.run.index(self.grok), self.run.index(self.companion)
-        self.assertEqual(gi + 1, ci)
-        # every other post-install entry (only the companion) comes after Grok Bot
-        post = [l for l in self.run if "postinstall" in l]
-        self.assertEqual(post, [self.grok, self.companion])
-        # the Grok Bot install step itself (not post-install) still runs earlier, during the install
-        local = next(l for l in self.run if "--setup-grok-bot local" in l)
-        self.assertLess(self.run.index(local), gi)
-
-    def test_unchecked_path_unchanged(self):
-        self.assertEqual(self.companion, 'Filename: "{app}' + chr(92) + 'AIBody Companion.exe"; Description: '
-                         '"Launch AIBody Companion now"; Flags: nowait postinstall skipifsilent')
-        self.assertNotIn("Tasks:", self.companion)
-        self.assertNotIn("Check:", self.companion)
-        self.assertNotIn("BeforeInstall", self.companion)
-        # the new code is reached only from the Grok Bot entry
-        for name in ("GrokBotFound", "GrokBotExe", "GrokBotStarted"):
-            users = [l for l in self.iss.splitlines() if re.search(r"\b" + name + r"\b", l) and not l.lstrip().startswith(("function", "procedure", "{"))
-                     and "Log(" not in l and ":=" not in l and not l.lstrip().startswith(";")]
-            self.assertTrue(all(l == self.grok for l in users), (name, users))
-        cur = block(self.iss, "procedure CurStepChanged", "\nend;")
-        self.assertNotIn("GrokBot", cur)
-
-    def test_lookup_is_read_only_and_never_fails(self):
-        find = block(self.iss, "function FindGrokBotExe", "{ Version 73: [Run] Check")
-        self.assertIn("RegGetSubkeyNames(HKCU,", find)
-        self.assertIn("'DisplayIcon'", find)
-        self.assertIn("'InstallLocation'", find)
-        self.assertIn(chr(92) + "Programs" + chr(92) + "Grok Bot" + chr(92) + "Grok Bot.exe", find)
-        for bad in ("RegWrite", "DeleteFile", "Exec(", "ShellExec(", "SaveString"):
-            self.assertNotIn(bad, find)
-        found = block(self.iss, "function GrokBotFound", "{ Version 73: [Run] Filename")
-        self.assertIn("try", found)
-        self.assertIn("except", found)
-        self.assertIn("Log('Grok Bot: not found", found)
-        started = block(self.iss, "procedure GrokBotStarted", "\nend;")
-        self.assertIn("Log('Grok Bot: started ", started)
-        self.assertIn("Sleep(2000)", started)
-        icon = block(self.iss, "function ExeFromIcon", "\nend;")
-        self.assertIn("'uninstall'", icon)   # never start the uninstaller
+        self.assertEqual(self.run.index(self.grok) + 1, self.run.index(self.companion))
+        self.assertEqual([l for l in self.run if "postinstall" in l], [self.grok, self.companion])
+        self.assertIn("Tasks: grokbot" + chr(92) + "local;", self.grok)
+        self.assertIn("AfterInstall: GrokBotStarted;", self.grok)
+        self.assertIn("Sleep(2000)", block(self.iss, "procedure GrokBotStarted", "\nend;"))
 
     def test_grok_bot_tasks_stay_unchecked(self):
         bs = chr(92)
@@ -99,14 +56,8 @@ class GrokBotAutoStart(unittest.TestCase):
 
 
 class Version73(unittest.TestCase):
-    def test_version_73_everywhere(self):
-        self.assertEqual(__version__, "73")
-        self.assertIn('PluginVersion = "73"', (ROOT / "src" / "AIBody" / "AIBody.cs").read_text(encoding="utf-8"))
-        self.assertIn('version = "73"', (ROOT / "companion" / "pyproject.toml").read_text(encoding="utf-8"))
-        self.assertEqual(json.loads((ROOT / "packaging" / "AIBody.json").read_text(encoding="utf-8"))["version"], 73)
-        self.assertIn("d0n.AIBody.73:", (ROOT / "examples" / "scenes" / "AI-Buddy.json").read_text(encoding="utf-8"))
-        self.assertIn("Status: version 73, package", (ROOT / "README.md").read_text(encoding="utf-8"))
-        notes = (ROOT / "docs" / "RELEASE_NOTES_NEXT.md").read_text(encoding="utf-8")
+    def test_version_73_history(self):
+        notes = (ROOT / "docs" / "RELEASE_NOTES_V73.md").read_text(encoding="utf-8")
         for s in ("Release notes of version 73", "Start Grok Bot now", "T131"):
             self.assertIn(s, notes)
         self.assertIn("## T131", (ROOT / "docs" / "TEST_PROTOCOL.md").read_text(encoding="utf-8"))

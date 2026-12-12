@@ -31,7 +31,22 @@ ACTIONS: dict[str, str] = {
     "stop": "stop speaking and drop the answer being prepared; no params",
     "event": "tell the AI about a scene event (like the plugin's 'Scene event'); params: text",
     "ptt": "push-to-talk; params: action (start|stop|toggle)",
+    "mute": "version 74: mute or unmute the AI (stop talking and listening, like the plugin's 'Mute AI'); params: muted "
+            "(true|false) or command ('Carina tranquilo' = mute, 'Carina seg\u00fan' = unmute)",
 }
+
+# version 74 (SOP-39): the spoken switch words of the companion Carina, accepted by POST /api/mute {"command": ...}
+# (matched without case and accents: "Carina segun" works too)
+MUTE_COMMANDS: dict[str, bool] = {"carina tranquilo": True, "carina segun": False}
+LATE_SAY_WINDOW_S = 30.0  # version 74: see Bridge.drop_late_say
+
+
+def mute_command(text: str) -> bool | None:
+    """Version 74: 'Carina tranquilo' -> True (mute), 'Carina según' -> False (unmute), anything else -> None."""
+    import unicodedata
+    plain = "".join(c for c in unicodedata.normalize("NFKD", str(text or "")) if not unicodedata.combining(c))
+    plain = " ".join(plain.lower().replace(",", " ").replace(".", " ").replace("!", " ").split())
+    return MUTE_COMMANDS.get(plain)
 
 
 # version 71: what a bridge reply may run (POST /api/bridge/reply "actions"); not ask / event / ptt (they would loop back)
@@ -100,6 +115,16 @@ def parse_action(name: str, params: Any) -> dict[str, Any]:
         if action not in PTT_ACTIONS:
             raise RemoteError(f"'action' must be one of {', '.join(PTT_ACTIONS)}")
         return {"action": action}
+    if name == "mute":
+        if params.get("command") not in (None, ""):
+            muted = mute_command(str(params.get("command")))
+            if muted is None:
+                raise RemoteError("'command' must be 'Carina tranquilo' (mute) or 'Carina seg\u00fan' (unmute)")
+            return {"muted": muted, "by": str(params.get("command")).strip()[:40]}
+        flag = as_bool(params.get("muted"))
+        if flag is None:
+            raise RemoteError("give 'muted' (true|false) or 'command' ('Carina tranquilo' / 'Carina seg\u00fan')")
+        return {"muted": flag, "by": "api"}
     return {}  # stop
 
 
@@ -202,6 +227,12 @@ class RemoteControl:
     def submit(self, name: str, params: Any, source: str = "http") -> None:
         """Validates an action and queues it for the main loop. Raises RemoteError."""
         clean = self._clean(name, params)
+        if name == "say" and self.bridge is not None and source in ("http", "osc"):
+            # version 74: Grok Bot's late /api/say for an utterance the direct fallback has already answered is dropped
+            late = self.bridge.drop_late_say(LATE_SAY_WINDOW_S)
+            if late:
+                raise RemoteError(f"not spoken: bridge event {late} was already answered by the direct fallback "
+                                  "(no double reply); answer the next user_said event", 409)
         try:
             self._queue.put_nowait((name, clean, source))
         except queue.Full:
@@ -384,6 +415,8 @@ class RemoteControl:
         elif name == "stop":
             app.cancel_turns()
             app.stop_speaking()
+        elif name == "mute":
+            app.set_muted(bool(p["muted"]), f"remote: {p.get('by') or 'api'}")
         elif name == "ptt":
             action = p["action"]
             if app.mic_settings.mode != "ptt":

@@ -180,6 +180,7 @@ namespace AIBody
             get
             {
                 if (_hintDismissed || !_tokenReady || _xaiToken.Length > 0) return false;
+                if (_grokBot) return false;   // version 74: no xAI token note while Grok Bot answers
                 if (_xaiKeyFileJson != null && _xaiKeyFileJson.val.Length > 0) return false;
                 return _keyInfo == null || !KeyConfigured("xai");
             }
@@ -500,6 +501,21 @@ namespace AIBody
             if (connection == null || _activeJson == null || !Protocol.Has(connection, "active")) return;
             bool v = Protocol.GetBool(connection, "active", true);
             if (_activeJson.val != v) _activeJson.val = v;
+        }
+
+        /// <summary>Version 74: config.json ai.driver; "grok_bot" = Grok Bot answers through the bridge.</summary>
+        public const string GrokBotDriver = "grok_bot";
+        private bool _grokBot;
+        public bool GrokBotActive { get { return _grokBot; } }
+
+        /// <summary>Version 74: reads ai.driver from config.json (a missing key = the direct method).</summary>
+        public void AdoptDriver(JSONClass root)
+        {
+            JSONClass ai = root != null ? root["ai"] as JSONClass : null;
+            string driver = ai != null ? Protocol.GetString(ai, "driver", "direct").Trim().ToLowerInvariant() : "direct";
+            bool on = driver == GrokBotDriver;
+            if (on != _grokBot) Log.Info("AI driver: " + (on ? "Grok Bot (Voice tab, Companion connection, XAI API Token and Mute AI hidden)" : "direct (Voice tab shown)"));
+            _grokBot = on;
         }
 
         public void AdoptToken(JSONClass root)
@@ -1046,7 +1062,7 @@ namespace AIBody
         /// <summary>Tab "Config" (former Config + Advanced): the shared config.json and the file link.</summary>
         public void BuildConfigTab(UiPage page, UnityEngine.Events.UnityAction reload)
         {
-            page.Toggle(_mutedJson);   // version 55: explanation in the left info field (MuteInfoText)
+            if (!_grokBot) page.Toggle(_mutedJson);   // version 55; version 74: API variant only (hidden with Grok Bot)
             page.Header("<b>Config file</b>");
             page.Button("Reload Config JSON", reload);
             page.Header("<b>Connection</b>");

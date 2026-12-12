@@ -43,7 +43,7 @@ namespace AIBody
 {
     public class AIBodyPlugin : MVRScript
     {
-        public const string PluginVersion = "73";   // = package number d0n.AIBody.62.var (scheme since version 12)
+        public const string PluginVersion = "74";   // = package number d0n.AIBody.62.var (scheme since version 12)
 
         private AppLink _link;
         private Body _body;
@@ -90,6 +90,10 @@ namespace AIBody
         private string _configStatus = "";   // result of "Reload Config JSON", shown in the info field
         private UiPage _page;
         private int _tab = -1;
+        /// <summary>Version 74: the tab buttons (the Voice button is hidden while Grok Bot drives the character).</summary>
+        private UIDynamicButton[] _tabButtons;
+        private const int VoiceTab = 0;
+        private const int FirstTabWithoutVoice = 1;   // AI Character
 
         private JSONStorableBool _settingsInitJson;   // saved with the scene: "this scene has AIBody settings"
         private float _settingsAge;
@@ -210,11 +214,14 @@ namespace AIBody
             _diag.Run("UI tab bar", () =>
             {
                 _page = new UiPage(this, true);
+                _tabButtons = new UIDynamicButton[Tabs.Length];
                 for (int i = 0; i < Tabs.Length; i++)
                 {
                     int index = i;
-                    CreateButton(Tabs[i], true).button.onClick.AddListener(() => ShowTab(index));
+                    _tabButtons[i] = CreateButton(Tabs[i], true);
+                    _tabButtons[i].button.onClick.AddListener(() => ShowTab(index));
                 }
+                ApplyTabVisibility();
             });
             if (_targetWait <= 0f) _diag.Run("Dollmaster", CreateDollmaster);
             ShowTab(0);
@@ -520,9 +527,32 @@ namespace AIBody
 
         // ---------------------------------------------------------------- tabs
 
+        /// <summary>Version 74: true while config.json ai.driver is "grok_bot" (Grok Bot answers; the companion's own AI,
+        /// its API token and the API-side mute are not used, so their controls are hidden).</summary>
+        private bool GrokBotActive { get { return _link != null && _link.GrokBotActive; } }
+
+        /// <summary>Version 74: the Voice tab button only without Grok Bot.</summary>
+        private void ApplyTabVisibility()
+        {
+            if (_tabButtons == null || _tabButtons.Length <= VoiceTab || _tabButtons[VoiceTab] == null) return;
+            try { _tabButtons[VoiceTab].gameObject.SetActive(!GrokBotActive); }
+            catch (Exception e) { Log.Debug("Voice tab visibility: " + e.Message); }
+        }
+
+        /// <summary>Version 74: the driver changed (config.json read / reloaded): hide or show the Voice tab, and leave it
+        /// cleanly for AI Character when it was open and Grok Bot is now active.</summary>
+        private void OnDriverChanged()
+        {
+            ApplyTabVisibility();
+            if (_page == null) return;
+            if (_tab == VoiceTab && GrokBotActive) ShowTab(FirstTabWithoutVoice);
+            else if (_tab >= 0) ShowTab(_tab);
+        }
+
         private void ShowTab(int index)
         {
             if (_page == null) return;
+            if (index == VoiceTab && GrokBotActive) index = FirstTabWithoutVoice;   // version 74: no Voice tab with Grok Bot
             string name = Tabs[index];
             try { _page.Clear(); }
             catch (Exception e) { _diag.Fail("Switch tab (remove old controls)", e); }
@@ -592,6 +622,8 @@ namespace AIBody
                 }
                 _link.ApplySettings(file);
                 _link.AdoptToken(file);
+                _link.AdoptDriver(file);   // version 74: ai.driver decides whether the Voice tab is shown
+                OnDriverChanged();
                 if (_body != null) _body.ApplySettings(file);
                 if (_body != null) _body.LoadPoseCommands(file);
                 JSONClass advanced = file["advanced"] as JSONClass;
@@ -628,6 +660,8 @@ namespace AIBody
                 if (readOk) _diag.Run("XAI API Token from config.json", () => _link.AdoptToken(file));
                 // Version 69: the Active toggle too, always (a scene with saved settings and Reload Plugin kept the scene's value).
                 if (readOk) _diag.Run("Active from config.json", () => _link.AdoptActive(file));
+                // Version 74: ai.driver (Grok Bot or not) from config.json: shows / hides the Voice tab.
+                if (readOk) _diag.Run("AI driver from config.json", () => { _link.AdoptDriver(file); OnDriverChanged(); });
                 // Pose commands live only in config.json (not in the scene): always read, also for a scene with saved settings.
                 if (file != null && _body != null) _diag.Run("Pose commands from config.json", () => _body.LoadPoseCommands(file));
                 if (file != null) _diag.Run("Background answer from the companion setup", () => ApplyBackgroundSetup(file));
@@ -919,6 +953,7 @@ namespace AIBody
         private void OnDestroy()
         {
             OnDisable();
+            PoseApplyFreeze.Restore();   // version 74: never leave VaM frozen when the plugin goes
             try { if (_dm != null) _dm.OnDestroy(); }   // removes its helper atoms and its world panel
             catch (Exception e) { Log.Error("OnDestroy: Dollmaster teardown failed", e); }
         }

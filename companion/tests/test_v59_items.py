@@ -67,7 +67,7 @@ class IdleIntervalTests(unittest.TestCase):
                             ({"idle_pose_min_s": 30, "idle_pose_max_s": 300}, 165.0),
                             ({"idle_pose_min_s": 600}, 450.0),                    # missing max = the old default 300
                             ({"idle_pose_min_s": 5, "idle_pose_max_s": 10}, 7.5),    # version 66: the floor is 5 s, so the mean 7.5 stays
-                            ({"idle_pose_min_s": 1, "idle_pose_max_s": 2}, 5.0),     # clamped to the 5 s floor (30 s up to v65)
+                            ({"idle_pose_min_s": 1, "idle_pose_max_s": 2}, 1.5),     # version 74: the floor is 1 s (5 s in v66-v73, 30 s up to v65)
                             ({"idle_pose_interval_s": 77, "idle_pose_min_s": 1000, "idle_pose_max_s": 2000}, 77.0),
                             ({}, 30.0)):   # version 66: the default is 30 s again
             result, _ = settings_file.validate({"body": dict(given)})

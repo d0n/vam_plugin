@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "written_by": "AIBody companion app 73 (example)",
+  "written_by": "AIBody companion app 74 (example)",
   "connection": {
     "active": true,
     "network_active": true,
@@ -41,7 +41,6 @@
     "breath_depth": 0.35,
     "breath_morph": "Breath1",
     "idle_poses": true,
-    "idle_pose_pool": "aibody",
     "idle_pose_interval_s": 30.0,
     "idle_pose_default": "",
     "pose_root_reset": true
@@ -124,6 +123,7 @@
   "ai": {
     "mode": "qa",
     "driver": "direct",
+    "grok_bot_exe_path": "",
     "bridge": {
       "fallback_direct": true,
       "claim_timeout_s": 10.0,

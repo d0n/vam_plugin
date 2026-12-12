@@ -392,20 +392,29 @@ namespace AIBody
             Guard.PoseKey = path;   // version 66: for the bad list when the origin reset skips this pose
             // Version 56: the one position-preserving wrapper of every pose change (capture -> load -> put back, then on the
             // next frames until VaM has settled the pose)
-            Guard.Around("pose " + Short(path), () =>
+            PoseApplyFreeze.Begin(Short(path));   // version 74: motion, sound and physics held during the pose change
+            try
             {
-                try
+                Guard.Around("pose " + Short(path), () =>
                 {
-                    if (onSelect != null && onSelectWas) onSelect.val = false;
-                    url.val = SuperController.singleton.NormalizePath(path);
-                    presets.CallAction("LoadPreset");
-                }
-                finally
-                {
-                    if (onSelect != null && onSelectWas) onSelect.val = true;
-                }
-                return null;
-            }, null);
+                    try
+                    {
+                        if (onSelect != null && onSelectWas) onSelect.val = false;
+                        url.val = SuperController.singleton.NormalizePath(path);
+                        presets.CallAction("LoadPreset");
+                    }
+                    finally
+                    {
+                        if (onSelect != null && onSelectWas) onSelect.val = true;
+                    }
+                    return null;
+                }, null);
+            }
+            catch (Exception)
+            {
+                PoseApplyFreeze.Restore();   // the original state at once when the load fails
+                throw;
+            }
             Log.Debug("Pose preset loaded once: " + path + " on '" + _atom.uid + "' (Load On Select was " + (onSelectWas ? "on" : "off") + ")");
             if (OnPoseLoaded != null) OnPoseLoaded();
             return null;
@@ -423,6 +432,7 @@ namespace AIBody
         /// <summary>Version 52: SettleSeconds after a pose load, how far the controllers moved (the log says if none did).</summary>
         public void Update(float dt)
         {
+            PoseApplyFreeze.Tick(dt);   // version 74: puts Freeze Motion and Sound back after HoldSeconds
             Guard.Update(dt);   // version 56: every frame while VaM settles the pose
             if (_checkIn < 0f) return;
             _checkIn -= dt;
@@ -550,6 +560,65 @@ namespace AIBody
     /// <summary>Reset poses (version 42, Don 18:27): where a Person's controllers were when the scene had loaded, and
     /// putting them back. Atom.freeControllers (E12, E28); FreeControllerV3.transform position / rotation read and set
     /// like IdleController does (E6).</summary>
+    /// <summary>
+    /// Version 74 (SOP-39): every pose apply runs with VaM's "Freeze Motion and Sound" on (SuperController.freezeAnimation /
+    /// SetFreezeAnimation, E46: one VaM switch that stops motion AND scene sound together) and the simulation paused for a
+    /// few frames (PauseSimulation, E39: VaM's own physics hold, it resumes by itself). The original freeze state is saved
+    /// before and put back exactly HoldSeconds later (PoseController.Update), at once when the load throws, and on plugin
+    /// teardown. VaM exposes no separate "freeze physics" switch or sound-only mute to plugins (see docs/API_AUDIT.md E46).
+    /// </summary>
+    public static class PoseApplyFreeze
+    {
+        public const float HoldSeconds = 0.3f;
+        public const int PauseFrames = 5;
+        private static bool _active;
+        private static bool _motionWas;
+        private static float _left;
+
+        public static bool Active { get { return _active; } }
+
+        public static void Begin(string what)
+        {
+            SuperController sc = SuperController.singleton;
+            if (sc == null) return;
+            if (_active) { _left = HoldSeconds; return; }   // a second pose while held: keep the first saved state
+            _active = true;
+            _left = HoldSeconds;
+            try
+            {
+                _motionWas = sc.freezeAnimation;
+                if (!_motionWas) sc.SetFreezeAnimation(true);
+                sc.PauseSimulation(PauseFrames, "AIBody: pose apply");
+                Log.Debug("Pose apply freeze: " + what + " (Freeze Motion and Sound was " + (_motionWas ? "on" : "off") + ")");
+            }
+            catch (Exception e)
+            {
+                Log.Debug("Pose apply freeze failed: " + e.Message);
+                Restore();
+            }
+        }
+
+        public static void Tick(float dt)
+        {
+            if (!_active) return;
+            _left -= dt;
+            if (_left <= 0f) Restore();
+        }
+
+        /// <summary>Puts the saved state back (no-op when nothing is held).</summary>
+        public static void Restore()
+        {
+            if (!_active) return;
+            _active = false;
+            try
+            {
+                SuperController sc = SuperController.singleton;
+                if (sc != null && sc.freezeAnimation != _motionWas) sc.SetFreezeAnimation(_motionWas);
+            }
+            catch (Exception e) { Log.Debug("Pose apply freeze: restore failed: " + e.Message); }
+        }
+    }
+
     public class PlacementSnapshot
     {
         public readonly Atom Atom;

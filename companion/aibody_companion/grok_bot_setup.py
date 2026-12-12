@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import shutil
 import subprocess
 import tempfile
 import time
@@ -126,12 +127,151 @@ def install_local(vam_root: str | Path, opener: Callable[..., Any] = urlopen,
     if code != 0:
         raise SetupError(f"the Grok Bot installer ended with code {code}")
     lines.append("Grok Bot installed (silent, per user)")
+    exe, notes = find_grok_bot_exe()   # version 74: say clearly when the exe cannot be found afterwards
+    lines.append(f"Grok Bot exe: {exe}" if exe else notes[-1])
     from . import settings_file
     path = settings_file.settings_path(vam_root)
     enable_bridge(path)
     lines.append(f"{path}: ai.driver = grok_bot, remote.enabled = true (back to the direct method: ai.driver = direct)")
     lines += ["Still to do by hand: " + step for step in MANUAL_STEPS]
     return lines
+
+
+# ---- version 74 (SOP-39): find and start the Grok Bot exe -----------------------------------------------------------
+EXE_NAME = "Grok Bot.exe"
+PATH_NAMES = ("Grok Bot", "grok-bot", "GrokBot")          # shutil.which adds .exe on Windows (PATHEXT)
+PROGRAM_DIRS = ("Grok Bot", "grok-bot", "GrokBot")        # under LOCALAPPDATA/Programs (per-user install)
+CONFIG_KEY = "grok_bot_exe_path"                          # config.json ai.grok_bot_exe_path
+NOT_FOUND_MESSAGE = ("Grok Bot executable not found. The Grok Bot installation may have failed, or Grok Bot is not in "
+                     "PATH. Fix: add the Grok Bot folder to PATH, or set ai.grok_bot_exe_path in config.json to the full "
+                     "path of 'Grok Bot.exe'.")
+UNINSTALL_KEY = chr(92).join(("Software", "Microsoft", "Windows", "CurrentVersion", "Uninstall"))
+
+
+def configured_exe_path(config: Any) -> str:
+    """config.json ai.grok_bot_exe_path ('' = not set)."""
+    ai = config.get("ai") if isinstance(config, dict) else None
+    value = ai.get(CONFIG_KEY) if isinstance(ai, dict) else None
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _exe_from_icon(icon: str) -> str:
+    s = str(icon or "").replace('"', "").strip()
+    pos = s.lower().find(".exe")
+    if pos < 0:
+        return ""
+    s = s[:pos + 4]
+    return s if "uninstall" not in Path(s).name.lower() and os.path.isfile(s) else ""
+
+
+def registry_exe() -> str:
+    """The per-user uninstall entry whose DisplayName starts with 'Grok Bot' (DisplayIcon, else InstallLocation);
+    '' when there is none or this is not Windows. Read-only."""
+    try:
+        import winreg  # type: ignore[import-not-found]
+    except ImportError:
+        return ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY) as root:
+            for i in range(winreg.QueryInfoKey(root)[0]):
+                with winreg.OpenKey(root, winreg.EnumKey(root, i)) as key:
+                    def value(v: str) -> str:
+                        try:
+                            return str(winreg.QueryValueEx(key, v)[0] or "")
+                        except OSError:
+                            return ""
+                    if not value("DisplayName").strip().lower().startswith("grok bot"):
+                        continue
+                    found = _exe_from_icon(value("DisplayIcon"))
+                    loc = value("InstallLocation").strip()
+                    if not found and loc and os.path.isfile(os.path.join(loc, EXE_NAME)):
+                        found = os.path.join(loc, EXE_NAME)
+                    if found:
+                        return found
+    except OSError:
+        return ""
+    return ""
+
+
+def find_grok_bot_exe(configured: str = "", *, which: Callable[[str], str | None] = shutil.which,
+                      env: Any = None, registry: Callable[[], str] = registry_exe,
+                      is_file: Callable[[str], bool] = os.path.isfile) -> tuple[str, list[str]]:
+    """Returns (exe path or '', notes). Order: 1. the configured path (ai.grok_bot_exe_path; a folder means its
+    'Grok Bot.exe'), 2. PATH (shutil.which), 3. the per-user uninstall entry, 4. LOCALAPPDATA/Programs/<Grok Bot>."""
+    env = os.environ if env is None else env
+    notes: list[str] = []
+    if configured:
+        path = os.path.expandvars(os.path.expanduser(configured))
+        for candidate in (path, os.path.join(path, EXE_NAME)):
+            if is_file(candidate):
+                return candidate, notes + [f"Grok Bot: configured path {candidate}"]
+        notes.append(f"Grok Bot: the configured ai.grok_bot_exe_path {configured!r} does not exist; trying PATH")
+    for name in PATH_NAMES:
+        found = which(name)
+        if found:
+            return found, notes + [f"Grok Bot: found in PATH: {found}"]
+    try:
+        found = registry()
+    except Exception:  # noqa: BLE001 - a lookup must never fail the caller
+        found = ""
+    if found:
+        return found, notes + [f"Grok Bot: found through the uninstall entry: {found}"]
+    local = env.get("LOCALAPPDATA", "")
+    if local:
+        for folder in PROGRAM_DIRS:
+            candidate = os.path.join(local, "Programs", folder, EXE_NAME)
+            if is_file(candidate):
+                return candidate, notes + [f"Grok Bot: found {candidate}"]
+    return "", notes + ["Grok Bot: " + NOT_FOUND_MESSAGE]
+
+
+def _show_error(text: str) -> None:
+    """A message box on Windows (the setup runs this step hidden); elsewhere nothing (the log has it)."""
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, text, "AIBody: Grok Bot", 0x30)  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def start_grok_bot(vam_root: str | Path, *, popen: Callable[..., Any] = subprocess.Popen,
+                   show_error: Callable[[str], None] = _show_error, **find_kwargs: Any) -> int:
+    """Entry of --start-grok-bot (the setup's 'Start Grok Bot now'): finds the exe (find_grok_bot_exe with config.json
+    ai.grok_bot_exe_path) and starts it without waiting. Never raises; 0 = started, 1 = not found / failed (a clear
+    message is written to grok_bot_setup.log and shown)."""
+    from . import settings_file
+    configured = ""
+    try:
+        path = Path(settings_file.settings_path(vam_root))
+        if path.is_file():
+            configured = configured_exe_path(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        configured = ""
+    exe, lines = find_grok_bot_exe(configured, **find_kwargs)
+    code = 1
+    if exe:
+        try:
+            flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            popen([exe], cwd=os.path.dirname(exe) or None, close_fds=True, creationflags=flags)
+            lines.append(f"Grok Bot: started {exe} (not waiting for it)")
+            code = 0
+        except OSError as e:
+            lines.append(f"Grok Bot: starting {exe} failed ({e}). " + NOT_FOUND_MESSAGE)
+    if code != 0:
+        show_error(lines[-1].removeprefix("Grok Bot: "))
+    write_log(vam_root, lines)
+    return code
+
+
+def write_log(vam_root: str | Path, lines: list[str]) -> None:
+    log_path = Path(vam_root) / "Saves" / "PluginData" / "AIBody" / "logs" / "grok_bot_setup.log"
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as f:
+            for line in lines:
+                f.write(time.strftime('%Y-%m-%d %H:%M:%S') + " " + line + chr(10))
+    except OSError:
+        pass
 
 
 def run_setup(mode: str, vam_root: str | Path, **kwargs: Any) -> int:

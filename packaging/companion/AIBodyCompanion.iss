@@ -37,6 +37,11 @@
 ;    (the setup never waits for Grok Bot to exit). The exe is looked up read-only (FindGrokBotExe: the per-user uninstall
 ;    key of Grok Bot in HKCU, then the usual folders under %LOCALAPPDATA%\Programs); not found = logged and skipped, the
 ;    companion still starts. Without grokbot\local nothing of this runs and the [Run] entries behave exactly as in v72.
+; Version 74 (SOP-39): "Start Grok Bot now" runs AIBody Companion.exe --start-grok-bot (hidden, returns at once): it looks
+;    the exe up in this order: config.json ai.grok_bot_exe_path, PATH, the per-user uninstall entry, %LOCALAPPDATA%\Programs;
+;    it starts Grok Bot without waiting, and when the exe is not found it shows and logs a clear message (the Grok Bot
+;    installation may have failed or it is not in PATH; add it to PATH or set ai.grok_bot_exe_path). The entry stays right
+;    above "Launch AIBody Companion now" and only exists with the unchecked opt-in task grokbot\local.
 #ifndef AppVersion
   #define AppVersion "0"
 #endif
@@ -107,7 +112,7 @@ Name: "{userstartup}\AIBody Companion"; Filename: "{app}\AIBody Companion.exe"; 
 [Run]
 Filename: "{app}\AIBody Companion.exe"; Parameters: "--setup-grok-bot local --vam-root ""{code:VamDirArg}"""; StatusMsg: "Downloading and installing Grok Bot (optional) ..."; Tasks: grokbot\local; Check: HaveVamDir; Flags: waituntilterminated
 Filename: "{app}\AIBody Companion.exe"; Parameters: "--setup-grok-bot cloud --vam-root ""{code:VamDirArg}"""; Tasks: grokbot\cloud; Check: HaveVamDir; Flags: waituntilterminated runhidden
-Filename: "{code:GrokBotExe}"; Description: "Start Grok Bot now (before AIBody Companion)"; Tasks: grokbot\local; Check: GrokBotFound; AfterInstall: GrokBotStarted; Flags: nowait postinstall skipifsilent
+Filename: "{app}\AIBody Companion.exe"; Parameters: "--start-grok-bot --vam-root ""{code:VamDirArg}"""; Description: "Start Grok Bot now (before AIBody Companion)"; Tasks: grokbot\local; Check: HaveVamDir; AfterInstall: GrokBotStarted; Flags: postinstall skipifsilent runhidden waituntilterminated
 Filename: "{app}\AIBody Companion.exe"; Description: "Launch AIBody Companion now"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
@@ -125,8 +130,6 @@ var
   VamPage: TInputDirWizardPage;
   VamDirParam: String;
   CompanionStillRunning: Boolean;
-  GrokBotExePath: String;     { version 73: cache of FindGrokBotExe ('' = not looked up yet) }
-  GrokBotLookedUp: Boolean;
 
 function IsVamDir(const Dir: String): Boolean;
 begin
@@ -536,89 +539,11 @@ begin
   Result := ChosenVamDir();
 end;
 
-{ Version 73: the Grok Bot desktop app's exe, '' = not found. Read-only: first the per-user uninstall entry whose
-  DisplayName starts with "Grok Bot" (DisplayIcon, else InstallLocation + Grok Bot.exe), then the usual per-user folders
-  under %LOCALAPPDATA%\Programs (the Grok Bot setup installs per user there, docs.x.ai/grok-bot/deployment). }
-function ExeFromIcon(const Icon: String): String;
-var
-  S: String;
-  P: Integer;
-begin
-  Result := '';
-  S := Icon;
-  StringChangeEx(S, '"', '', True);
-  P := Pos('.exe', Lowercase(S));
-  if P = 0 then exit;
-  S := Copy(S, 1, P + 3);
-  if (Pos('uninstall', Lowercase(ExtractFileName(S))) = 0) and FileExists(S) then Result := S;
-end;
-
-function FindGrokBotExe(): String;
-var
-  Keys: TArrayOfString;
-  Root, DispName, Icon, Dir: String;
-  I: Integer;
-  Candidates: array of String;
-begin
-  Result := '';
-  Root := 'Software\Microsoft\Windows\CurrentVersion\Uninstall';
-  if RegGetSubkeyNames(HKCU, Root, Keys) then
-    for I := 0 to GetArrayLength(Keys) - 1 do
-      if RegQueryStringValue(HKCU, Root + '\' + Keys[I], 'DisplayName', DispName) and
-         (Pos('grok bot', Lowercase(Trim(DispName))) = 1) then
-      begin
-        if RegQueryStringValue(HKCU, Root + '\' + Keys[I], 'DisplayIcon', Icon) then Result := ExeFromIcon(Icon);
-        if (Result = '') and RegQueryStringValue(HKCU, Root + '\' + Keys[I], 'InstallLocation', Dir) and
-           FileExists(AddBackslash(Trim(Dir)) + 'Grok Bot.exe') then
-          Result := AddBackslash(Trim(Dir)) + 'Grok Bot.exe';
-        if Result <> '' then
-        begin
-          Log('Grok Bot: found through the uninstall entry ' + Keys[I] + ': ' + Result);
-          exit;
-        end;
-      end;
-  SetArrayLength(Candidates, 3);
-  Candidates[0] := ExpandConstant('{localappdata}') + '\Programs\Grok Bot\Grok Bot.exe';
-  Candidates[1] := ExpandConstant('{localappdata}') + '\Programs\grok-bot\Grok Bot.exe';
-  Candidates[2] := ExpandConstant('{localappdata}') + '\Programs\GrokBot\Grok Bot.exe';
-  for I := 0 to GetArrayLength(Candidates) - 1 do
-    if FileExists(Candidates[I]) then
-    begin
-      Result := Candidates[I];
-      Log('Grok Bot: found ' + Result);
-      exit;
-    end;
-end;
-
-{ Version 73: [Run] Check of "Start Grok Bot now" (only reached with grokbot\local). Never raises. }
-function GrokBotFound(): Boolean;
-begin
-  if not GrokBotLookedUp then
-  begin
-    GrokBotLookedUp := True;
-    try
-      GrokBotExePath := FindGrokBotExe();
-    except
-      Log('Grok Bot: lookup failed: ' + GetExceptionMessage());
-      GrokBotExePath := '';
-    end;
-    if GrokBotExePath = '' then
-      Log('Grok Bot: not found (no uninstall entry, nothing under ' + ExpandConstant('{localappdata}') +
-          '\Programs); it is not started, AIBody Companion starts as usual. See grok_bot_setup.log.');
-  end;
-  Result := GrokBotExePath <> '';
-end;
-
-{ Version 73: [Run] Filename of "Start Grok Bot now". }
-function GrokBotExe(Param: String): String;
-begin
-  if GrokBotFound() then Result := GrokBotExePath else Result := '';
-end;
-
-{ Version 73: runs right after Grok Bot was started (nowait), before the companion entry: a short head start. }
+{ Version 73: runs right after "Start Grok Bot now", before the companion entry: a short head start. Version 74: the
+  exe is found and started by AIBody Companion.exe --start-grok-bot (it returns at once and never waits for Grok Bot). }
 procedure GrokBotStarted();
 begin
-  Log('Grok Bot: started ' + GrokBotExePath + ' (not waiting for it to exit); AIBody Companion starts next');
+  Log('Grok Bot: start requested (AIBody Companion --start-grok-bot; result in grok_bot_setup.log); AIBody Companion starts next');
   Sleep(2000);
 end;
 

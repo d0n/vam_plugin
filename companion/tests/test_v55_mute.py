@@ -208,7 +208,7 @@ class PluginSourceTests(unittest.TestCase):
         link = src("AppLink.cs")
         self.assertIn('public const string MuteLabel = "Mute AI (stop talking and listening)";', link)
         build = method_body(link, "public void BuildConfigTab(UiPage page, UnityEngine.Events.UnityAction reload)")
-        self.assertTrue(build.strip().lstrip("{").strip().startswith("page.Toggle(_mutedJson);"))
+        self.assertTrue(build.strip().lstrip("{").strip().startswith("if (!_grokBot) page.Toggle(_mutedJson);"))   # version 74: API variant only
         self.assertNotIn("page.Text(", build)
         self.assertNotIn("page.Note(", build)
         info = method_body(link, "public string MuteInfoText()")

@@ -47,6 +47,7 @@ class RandomOfAllPosesTests(unittest.TestCase):
         self.assertTrue(all(123 <= g <= 208 for g in gaps), gaps)
         self.assertGreater(max(gaps) - min(gaps), 20, "random jitter, not a fixed interval")
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_interval_is_clamped_to_5_and_18000_and_old_min_max_become_their_mean(self):
         # version 59: the interval is clamped before the +/- 25 % jitter; the floor is 5 s since version 66 (30 s in v51-v65)
         chosen = self.run_case([[1.0, False, True, "", 400]], interval=1)
@@ -65,6 +66,7 @@ class RandomOfAllPosesTests(unittest.TestCase):
 
 
 class PluginWiringTests(unittest.TestCase):
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_scheduler_constants_and_pool(self):
         text = source("IdlePoses.cs")
         for part in ("DefaultIntervalSeconds = 30f", "Jitter = 0.25f", "LowestSeconds = 5f", "HighestSeconds = 18000f",
@@ -88,6 +90,7 @@ class PluginWiringTests(unittest.TestCase):
         self.assertLess(update.index("if (DollmasterOwns)"), update.index("UpdateIdlePoses(dt, speaking);"))
         self.assertIn("return;", update[update.index("if (DollmasterOwns)"):update.index("UpdateIdlePoses(dt, speaking);")])
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_info_field_and_verbose_log_show_the_pool(self):
         body = source("Body.cs")
         info = method_body(body, "private string IdlePosesInfo()")
@@ -104,6 +107,7 @@ class PluginWiringTests(unittest.TestCase):
         self.assertIn("_idlePoses.NoteShown(pose)", method_body(body, "private void ApplyIdleDefaultPose()"))
         self.assertIn("_idlePoses.NoteShown(pose)", method_body(body, "private void ApplyPoseCommand(string command)"))
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_companion_defaults_ranges_and_example(self):
         # version 59: one interval key; old min / max keys become their mean
         self.assertEqual(settings_file.DEFAULTS["body"]["idle_pose_interval_s"], 30.0)   # version 66 (165 s in v59-v65)

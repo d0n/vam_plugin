@@ -110,6 +110,7 @@ class BodyPositionTests(unittest.TestCase):
 
 
 class IdlePoolTests(unittest.TestCase):
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_pool_from_aibody_folder_plus_linked_and_toggle(self):
         body = src("Body.cs")
         # version 66: the toggle became the menu "Idle pose pool" (test_version66.py)

@@ -34,7 +34,7 @@ namespace AIBody
         /// <summary>The old v51-v58 defaults (migration of saved min / max values only).</summary>
         public const float OldDefaultMinSeconds = 30f;
         public const float OldDefaultMaxSeconds = 300f;
-        public const float LowestSeconds = 5f;           // version 66 (5 s to 18000 s = 300 min; version 51-65: 30 s)
+        public const float LowestSeconds = 1f;           // version 74 (1 s to 18000 s = 300 min; version 66-73: 5 s; version 51-65: 30 s)
         public const float HighestSeconds = 18000f;
         /// <summary>Version 66: no character-specific default name (up to v65 "Stand Up", a pose many characters do not have).</summary>
         public const string DefaultIdlePose = "";

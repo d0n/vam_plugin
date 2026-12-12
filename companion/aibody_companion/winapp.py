@@ -432,8 +432,16 @@ def main(argv: list[str] | None = None) -> int:
                    help="print the VaM folder the app would use (no picker, nothing started) and exit (0 = found)")
     p.add_argument("--setup-grok-bot", dest="setup_grok_bot", choices=("local", "cloud"),
                    help="version 61, called by the setup's opt-in task only: install Grok Bot (local) or nothing (cloud)")
+    p.add_argument("--start-grok-bot", dest="start_grok_bot", action="store_true",
+                   help="version 74, called by the setup's 'Start Grok Bot now': find Grok Bot (config.json "
+                        "ai.grok_bot_exe_path, PATH, uninstall entry, LOCALAPPDATA Programs) and start it, then exit")
     args = p.parse_args(argv)
     folder = data_dir()
+    if args.start_grok_bot:
+        if not (args.vam_root and looks_like_vam(args.vam_root)):
+            return 1
+        from . import grok_bot_setup
+        return grok_bot_setup.start_grok_bot(args.vam_root)
     if args.setup_grok_bot:
         if not (args.vam_root and looks_like_vam(args.vam_root)):
             return 1

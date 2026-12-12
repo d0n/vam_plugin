@@ -51,8 +51,8 @@ class VersionTests(TestCase):
         proto = (ROOT / "docs" / "TEST_PROTOCOL.md").read_text(encoding="utf-8")
         self.assertIn("## T122", proto)
         config = (ROOT / "docs" / "CONFIG.md").read_text(encoding="utf-8")
-        self.assertIn("`body.idle_pose_pool` (`\"aibody\"`, version 66", config)
-        self.assertIn("`body.idle_poses_all_files` (version 54-65, removed in version 66)", config)
+        self.assertIn("`body.idle_pose_pool` (version 66-73, removed in version 74)", config)   # version 74
+        self.assertIn("`body.idle_poses_all_files` (version 54-65)", config)   # version 74 wording
         self.assertIn("## Version 66", (ROOT / "docs" / "API_AUDIT.md").read_text(encoding="utf-8"))
 
     def test_release_notes_english_without_personal_names(self):
@@ -69,6 +69,7 @@ class CompanionConfigTests(TestCase):
         data, errors = settings_file.validate({"body": body})
         return data["body"], errors
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_default_and_example(self):
         self.assertEqual(settings_file.DEFAULTS["body"]["idle_pose_pool"], "aibody")
         self.assertNotIn("idle_poses_all_files", settings_file.DEFAULTS["body"])
@@ -79,12 +80,14 @@ class CompanionConfigTests(TestCase):
         data, errors = settings_file.validate(example)
         self.assertEqual(errors, [])
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_new_key_is_kept(self):
         for value in ("aibody", "all"):
             body, errors = self.pool({"idle_pose_pool": value})
             self.assertEqual(body["idle_pose_pool"], value)
             self.assertEqual(errors, [])
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_old_true_becomes_all_old_false_becomes_aibody(self):
         body, errors = self.pool({"idle_poses_all_files": True})
         self.assertEqual(body["idle_pose_pool"], "all")
@@ -98,18 +101,21 @@ class CompanionConfigTests(TestCase):
         body, _ = self.pool({"idle_poses_all_files": "false"})
         self.assertEqual(body["idle_pose_pool"], "aibody")
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_missing_is_aibody(self):
         body, _ = self.pool({})
         self.assertEqual(body["idle_pose_pool"], "aibody")
         data, _ = settings_file.validate({})
         self.assertEqual(data["body"]["idle_pose_pool"], "aibody")
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_new_key_wins_over_the_old_one(self):
         body, _ = self.pool({"idle_pose_pool": "aibody", "idle_poses_all_files": True})
         self.assertEqual(body["idle_pose_pool"], "aibody")
         body, _ = self.pool({"idle_pose_pool": "all", "idle_poses_all_files": False})
         self.assertEqual(body["idle_pose_pool"], "all")
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_unknown_value_falls_back_to_the_default(self):
         for bad in ("foo", "", "0", "ALL", "All pose files", 7, None):
             body, errors = self.pool({"idle_pose_pool": bad})
@@ -125,6 +131,7 @@ class CompanionConfigTests(TestCase):
         self.assertEqual(body["idle_pose_interval_s"], 60.0)
         self.assertEqual(settings_file.migrate_idle_pool({"idle_poses": True}), {"idle_poses": True})
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_schema_has_the_menu_and_not_the_old_toggle(self):
         schema = json.loads((ROOT / "protocol" / "schema" / "config.schema.json").read_text(encoding="utf-8"))
         props = schema["properties"]["body"]["properties"]
@@ -135,6 +142,7 @@ class CompanionConfigTests(TestCase):
         self.assertIn('("body", "idle_pose_pool")', gen)
         self.assertNotIn('"idle_poses_all_files"):', gen)
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_file_roundtrip_old_file_loads(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
@@ -145,6 +153,7 @@ class CompanionConfigTests(TestCase):
 
 
 class PluginSourceTests(TestCase):
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_menu_is_a_chooser_through_popup(self):
         body = src("Body.cs")
         self.assertIn("_idlePoolJson = new JSONStorableStringChooser(IdlePoolMode.MenuName, IdlePoolMode.Labels(), IdlePoolMode.DefaultLabel,", body)
@@ -154,12 +163,14 @@ class PluginSourceTests(TestCase):
         self.assertNotIn("_idleAllFilesJson", body)
         self.assertNotIn("SettingsDefaults.Bool(_plugin, _idleAllFilesLegacy)", body, "the old toggle is not part of Reset to Default")
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_pool_still_picked_through_idle_all_files(self):
         body = src("Body.cs")
         self.assertIn("private bool IdleAllFiles { get { return _idlePoolJson != null && IdlePoolMode.IsAll(_idlePoolJson.val); } }", body)
         self.assertEqual(body.count("IdlePoolNames(IdleAllFiles)"), 5)
         self.assertIn("(allFiles || IsOwnPoseFile(kv.Value))", src("PoseController.cs"))
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_legacy_toggle_stays_registered_but_hidden(self):
         body = src("Body.cs")
         self.assertIn("new JSONStorableBool(IdlePoolMode.LegacyToggleName, false, (bool v) => MigrateIdlePool(v));", body)
@@ -174,11 +185,13 @@ class PluginSourceTests(TestCase):
         self.assertIn("_legacyPoolSeconds -= dt;", keep)
         self.assertLess(body.index("MaintainLegacyPool(dt);"), body.index("if (DollmasterOwns)\n            {\n                UpdateSceneState(speaking);"))
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_unknown_menu_value_is_repaired(self):
         changed = method_body(src("Body.cs"), "private void OnIdlePoolChanged(string value)")
         self.assertIn("_poolDirty = true;", changed)
         self.assertIn("if (_idlePoolJson != null && !IdlePoolMode.IsLabel(value)) _idlePoolJson.val = IdlePoolMode.Normalize(value);", changed)
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_config_write_and_read(self):
         body = src("Body.cs")
         self.assertIn('body["idle_pose_pool"] = IdlePoolMode.KeyOf(_idlePoolJson.val);', body)
@@ -270,6 +283,7 @@ class IdlePoolHarnessTests(TestCase):
 class IdleIntervalFloorTests(TestCase):
     """Version 66 (Don 20:31): the idle pose interval goes down to 5 s (30 s in v51-v65)."""
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_floor_is_5_everywhere(self):
         sched = src("IdlePoses.cs")
         self.assertIn("public const float LowestSeconds = 5f;", sched)
@@ -285,6 +299,7 @@ class IdleIntervalFloorTests(TestCase):
         self.assertIn("range 5 to 18000 s", src("Body.cs"))
         self.assertIn("range 5-18000 = 300 min", (ROOT / "docs" / "CONFIG.md").read_text(encoding="utf-8"))
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_companion_clamps_to_5_and_keeps_5(self):
         for given, want in ((5, 5.0), (4.9, 5.0), (0, 5.0), (7.5, 7.5), (165, 165.0), (18000, 18000.0), (99999, 18000.0)):
             data, _ = settings_file.validate({"body": {"idle_pose_interval_s": given}})
@@ -294,6 +309,7 @@ class IdleIntervalFloorTests(TestCase):
         data, _ = settings_file.validate({"body": {"idle_pose_min_s": 6, "idle_pose_max_s": 10}})
         self.assertEqual(data["body"]["idle_pose_interval_s"], 8.0)
 
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_shortest_wait_is_longer_than_the_pose_guard_window(self):
         """5 s +/- 25 % is 3.75-6.25 s: longer than PoseGuard.MinSeconds (1.5 s) and the 1 s check; the guard can run up to
         MaxSeconds (5 s) only while the body keeps moving, and a change that starts then keeps the first capture."""

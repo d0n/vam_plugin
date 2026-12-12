@@ -268,7 +268,8 @@ namespace AIBody
             // file of the library again, as in v51-v53). Replaces the version 54 toggle "Idle poses from all pose files".
             _idlePoolJson = new JSONStorableStringChooser(IdlePoolMode.MenuName, IdlePoolMode.Labels(), IdlePoolMode.DefaultLabel,
                 IdlePoolMode.MenuName, (string v) => OnIdlePoolChanged(v));
-            SettingsDefaults.Chooser(_plugin, _idlePoolJson);
+            // Version 74 (SOP-39): the menu is gone; idle poses always use the AIBody poses. The chooser is kept unregistered
+            // (never shown, never saved, a saved scene's value is ignored) so the pool code keeps one fixed value.
             // The old toggle, registered AFTER the menu: a scene saved with v54-v65 restores it and true becomes "All pose
             // files" (false is the default already). Not shown, not saved (isStorable false), not part of Reset to Default.
             _idleAllFilesLegacy = new JSONStorableBool(IdlePoolMode.LegacyToggleName, false, (bool v) => MigrateIdlePool(v));
@@ -436,7 +437,6 @@ namespace AIBody
             page.Toggle(_rootResetJson);   // version 63: root-position reset on pose load
             page.Header("<b>Idle poses</b>");
             page.Toggle(_idlePosesJson);
-            page.Popup(_idlePoolJson);   // version 66: two entries, so a dropdown (UiChooser)
             page.ScrollablePopup(_idlePoseDefaultJson);
             page.Button("Apply idle default pose", ApplyIdleDefaultPose);   // 22.11.2026 (Don): go there now
             page.Slider(_idlePoseIntervalJson);
@@ -530,9 +530,9 @@ namespace AIBody
                 + WaitText(_idlePoses.Lo) + " and " + WaitText(_idlePoses.Hi) + "); after that wait without speech or a pose command the "
                 + "character takes a random pose of its " + pool + " idle poses, never the same one twice in a row"
                 + (_idlePoses.ExcludedCount > 0 ? "; " + _idlePoses.ExcludedCount + " pose(s) that failed to load are left out" : "")
-                + ". " + IdlePoolMode.Describe(_idlePoolJson != null ? _idlePoolJson.val : IdlePoolMode.DefaultLabel, PoseController.OwnPoseFolder)
+                + ". " + IdlePoolMode.Describe(IdlePoolMode.DefaultLabel, PoseController.OwnPoseFolder)
                 + ". A pose that stores its own root position no longer moves her away: she is put back to her place. Default 30 s, "
-                + "range 5 to 18000 s (300 min). For an exact value type the number into the slider's value field, or set "
+                + "range 1 to 18000 s (300 min). For an exact value type the number into the slider's value field, or set "
                 + "body.idle_pose_interval_s in config.json (older min / max values become their mean). "
                 + "<b>Idle default pose</b> (" + home + ") is one of the poses (the first entry, " + IdlePoseScheduler.AutoPose + ", names none: the first pose of the pool is used, and a "
                 + "saved pose the character does not have falls back to it) and <b>Apply idle default pose</b> goes there now; a pose of your "
@@ -1121,9 +1121,7 @@ namespace AIBody
             body["breath_depth"].AsFloat = _breathDepthJson.val;
             body["breath_morph"] = _breathMorphJson.val;
             body["idle_poses"].AsBool = _idlePosesJson.val;
-            // version 66: the menu as a short key; the old boolean idle_poses_all_files is no longer written (an older plugin
-            // reading this file keeps its own value; the companion reads the old key only to migrate it)
-            body["idle_pose_pool"] = IdlePoolMode.KeyOf(_idlePoolJson.val);
+            // version 74: body.idle_pose_pool is no longer written (idle poses always use the AIBody poses)
             body["idle_pose_interval_s"].AsFloat = _idlePoseIntervalJson.val;   // version 59 (was idle_pose_min_s / _max_s)
             body["idle_pose_default"] = IdlePoseScheduler.NameOf(_idlePoseDefaultJson.val);   // version 66: "" = first available pose
             body["pose_root_reset"].AsBool = _rootResetJson.val;                 // version 63
@@ -1162,10 +1160,7 @@ namespace AIBody
             _idlePosesJson.val = Protocol.GetBool(body, "idle_poses", _idlePosesJson.val);
             // version 66: idle_pose_pool wins; a config.json of v54-v65 has the boolean idle_poses_all_files (true = All pose
             // files, false = AIBody poses only); neither key = the current value (scene / default) stays
-            if (Protocol.Has(body, "idle_pose_pool"))
-                _idlePoolJson.val = IdlePoolMode.LabelOfKey(Protocol.GetString(body, "idle_pose_pool", IdlePoolMode.AibodyKey));
-            else if (Protocol.Has(body, "idle_poses_all_files"))
-                _idlePoolJson.val = IdlePoolMode.LabelOfLegacy(Protocol.GetBool(body, "idle_poses_all_files", false));
+            // version 74: a legacy body.idle_pose_pool / idle_poses_all_files is ignored (AIBody poses only)
             // version 59: idle_pose_interval_s; a config.json of v51-v58 (idle_pose_min_s / _max_s only) gives their mean
             if (Protocol.Has(body, "idle_pose_interval_s"))
                 _idlePoseIntervalJson.val = Protocol.GetFloat(body, "idle_pose_interval_s", _idlePoseIntervalJson.val);
@@ -1357,14 +1352,14 @@ namespace AIBody
 
         /// <summary>Version 66: menu "Idle pose pool" = "All pose files" (config.json body.idle_pose_pool = "all"; version 54-65
         /// the toggle "Idle poses from all pose files", body.idle_poses_all_files).</summary>
-        private bool IdleAllFiles { get { return _idlePoolJson != null && IdlePoolMode.IsAll(_idlePoolJson.val); } }
+        private bool IdleAllFiles { get { return false; } }   // version 74: always the AIBody poses (menu removed)
 
         /// <summary>The menu changed (or a scene / config.json set a value): an unknown, empty or "0" value is the default; the
         /// info field recounts the pool.</summary>
         private void OnIdlePoolChanged(string value)
         {
             _poolDirty = true;
-            if (_idlePoolJson != null && !IdlePoolMode.IsLabel(value)) _idlePoolJson.val = IdlePoolMode.Normalize(value);
+            if (_idlePoolJson != null && value != IdlePoolMode.DefaultLabel) _idlePoolJson.val = IdlePoolMode.DefaultLabel;   // version 74
         }
 
         /// <summary>An old scene (v54-v65) restored the toggle "Idle poses from all pose files": true selects "All pose files".
@@ -1372,16 +1367,14 @@ namespace AIBody
         /// set the menu to its default after the toggle), so MaintainLegacyPool applies it again for a moment.</summary>
         private void MigrateIdlePool(bool allFiles)
         {
-            if (!allFiles || _idlePoolJson == null) return;
-            _legacyPoolSeconds = 3f;
-            _idlePoolJson.val = IdlePoolMode.AllLabel;
+            // version 74: ignored (idle poses always use the AIBody poses)
         }
 
         private void MaintainLegacyPool(float dt)
         {
             if (_legacyPoolSeconds <= 0f) return;
             _legacyPoolSeconds -= dt;
-            if (_idlePoolJson != null && !IdlePoolMode.IsAll(_idlePoolJson.val)) _idlePoolJson.val = IdlePoolMode.AllLabel;
+            // version 74: nothing to keep (the legacy pool setting is ignored)
         }
 
         private void UpdateIdlePoses(float dt, bool speaking)

@@ -9,7 +9,7 @@ README.md section 4. Categories (kept from the first schema; they no longer matc
   engines     stt, llm, tts (tab Voice > AI Character)
   mic         microphone + push-to-talk settings (tab Client Character; audio/mic_settings.py)
   body        speech_volume, full_volume_distance, body_control, idle_motion, idle_intensity, breathing,
-              breaths_per_minute, breath_depth, breath_morph, idle_poses, idle_pose_pool, idle_pose_interval_s, idle_pose_default,
+              breaths_per_minute, breath_depth, breath_morph, idle_poses, idle_pose_interval_s, idle_pose_default,
               pose_root_reset
               (tab AI Character)
   advanced    file_poll_interval_s (slider "Companion inbox poll interval (s)": how often the
@@ -118,10 +118,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         # Idle poses (version 35): after about idle_pose_interval_s seconds (version 59) without speech or a pose command the
         # character takes a random pose of all its poses (version 51; idle_pose_default is one of them, never twice in a row).
         "idle_poses": True,
-        # version 66: menu "Idle pose pool" (replaces the version 54 toggle idle_poses_all_files): "aibody" = the pose files in
-        # Custom/Atom/Person/Pose/AIBody (+ gestures.json poses, pose-command poses and idle_pose_default); "all" = every
-        # pose file of the library (the v51-v53 pool). An old idle_poses_all_files (true -> "all", false -> "aibody") is migrated.
-        "idle_pose_pool": "aibody",
+        # version 74: idle poses always use the AIBody poses (Custom/Atom/Person/Pose/AIBody + gestures.json poses, pose-command
+        # poses and idle_pose_default); the v66-v73 menu idle_pose_pool and the v54-v65 toggle idle_poses_all_files are ignored.
         # version 59: one interval, each wait = interval +/- 25 % at random (default 30 s since version 66, 165 s in v59-v65; existing saved values are kept);
         # a config.json with the old idle_pose_min_s / idle_pose_max_s gets their mean (migrate_idle_interval)
         "idle_pose_interval_s": 30.0,
@@ -181,6 +179,9 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         # the localhost bridge of the remote control (needs remote.enabled; bridge.py, docs/GROK_BOT_BRIDGE.md). Back to
         # the direct method at any time: "direct" and restart the app.
         "driver": "direct",
+        # Version 74: optional full path of the Grok Bot exe (or its folder). Empty = look it up: PATH, then the per-user
+        # uninstall entry and %LOCALAPPDATA%\Programs (grok_bot_setup.find_grok_bot_exe).
+        "grok_bot_exe_path": "",
         # Version 71: the bridge's queue (ai.driver "grok_bot"): an event nobody claims within claim_timeout_s
         # (no_consumer_timeout_s while no consumer polls at all) or that is not answered within answer_timeout_s is
         # answered by this app itself (the direct method) when fallback_direct is true, so the character never stays
@@ -311,7 +312,7 @@ RANGES: dict[tuple[str, str], tuple[float, float]] = {
     ("body", "idle_intensity"): (0.0, 1.0),
     ("body", "breaths_per_minute"): (4.0, 40.0),
     ("body", "breath_depth"): (0.0, 1.0),
-    ("body", "idle_pose_interval_s"): (5.0, 18000.0),   # version 59; the minimum is 5 s since version 66 (30 s in v51-v65)
+    ("body", "idle_pose_interval_s"): (1.0, 18000.0),   # version 59; minimum 1 s since version 74 (5 s in v66-v73, 30 s in v51-v65)
     ("advanced", "file_poll_interval_s"): (0.02, 2.0),
     ("ai", "xai", "max_output_tokens"): (16, 8000),
     ("ai", "xai", "speed"): (0.7, 1.5),
@@ -352,7 +353,6 @@ CHOICES: dict[tuple[str, ...], tuple[str, ...]] = {
     ("characters", "user_gender"): ("", "Female", "Male"),
     ("ai", "mode"): ("qa", "auto", "realtime", "chain"),
     ("ai", "driver"): ("direct", "grok_bot"),  # version 61
-    ("body", "idle_pose_pool"): ("aibody", "all"),  # version 66
     ("ai", "realtime", "sample_rate"): tuple(str(r) for r in PCM_RATES),
     ("ai", "realtime", "reasoning_effort"): ("none", "high"),
     ("ai", "xai", "sample_rate"): ("8000", "16000", "22050", "24000", "44100", "48000"),
@@ -441,7 +441,9 @@ LEGACY_KEYS = {("connection", "channel"), ("ai", "channels"),
                # version 64: the idle movement with MacGruber's IdlePoser (v60-v63) is removed
                ("body", "idle_movement"), ("body", "idle_movement_opt_in"), ("body", "idle_movement_liveliness"),
                # version 66: the toggle of version 54-65, read only to migrate it (migrate_idle_pool), no longer written
-               ("body", "idle_poses_all_files")}
+               ("body", "idle_poses_all_files"),
+               # version 74: the idle pose pool menu of version 66-73 (idle poses always use the AIBody poses)
+               ("body", "idle_pose_pool")}
 
 
 def _merge(path: tuple[str, ...], default: dict[str, Any], data: dict[str, Any], errors: list[str]) -> dict[str, Any]:
@@ -476,7 +478,7 @@ def _merge(path: tuple[str, ...], default: dict[str, Any], data: dict[str, Any],
 
 
 OLD_IDLE_MIN_S, OLD_IDLE_MAX_S = 30.0, 300.0
-MIN_IDLE_INTERVAL_S = RANGES[("body", "idle_pose_interval_s")][0]  # 5 s since version 66
+MIN_IDLE_INTERVAL_S = RANGES[("body", "idle_pose_interval_s")][0]  # 1 s since version 74
 
 
 def migrate_idle_interval(body: dict[str, Any]) -> dict[str, Any]:
@@ -496,15 +498,11 @@ def migrate_idle_interval(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def migrate_idle_pool(body: dict[str, Any]) -> dict[str, Any]:
-    """Version 66: body.idle_poses_all_files (v54-v65, bool) becomes body.idle_pose_pool: true -> "all", false -> "aibody".
-    An existing idle_pose_pool wins (the plugin does the same in Body.ApplySettings). Returns a new dict."""
-    if "idle_poses_all_files" not in body:
+    """Version 74 (SOP-39): the idle pose pool menu is gone (idle poses always use the AIBody poses). A legacy
+    body.idle_pose_pool (v66-v73) or body.idle_poses_all_files (v54-v65) is ignored and dropped. Returns a new dict."""
+    if "idle_poses_all_files" not in body and "idle_pose_pool" not in body:
         return body
-    out = {k: v for k, v in body.items() if k != "idle_poses_all_files"}
-    if "idle_pose_pool" not in out:
-        old = body["idle_poses_all_files"]
-        out["idle_pose_pool"] = "all" if old is True or (isinstance(old, str) and old.strip().lower() == "true") else "aibody"
-    return out
+    return {k: v for k, v in body.items() if k not in ("idle_poses_all_files", "idle_pose_pool")}
 
 
 def validate(data: Any) -> tuple[dict[str, Any], list[str]]:

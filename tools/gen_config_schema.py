@@ -65,13 +65,8 @@ DESCRIPTIONS = {
                                         "written by the plugin)",
     ("body", "idle_poses"): "Toggle 'Idle poses' (version 35): when nothing happens for a while the character takes an "
                             "available pose of the pose commands by itself and next time goes back to idle_pose_default",
-    ("body", "idle_pose_pool"): "Menu 'Idle pose pool' (version 66, default aibody; replaces the version 54 toggle "
-                                "idle_poses_all_files): aibody = 'AIBody poses only': the pose files in "
-                                "Custom/Atom/Person/Pose/AIBody plus the gestures.json poses, the pose-command poses and "
-                                "idle_pose_default; all = 'All pose files': every pose file of the library plus those. An old "
-                                "idle_poses_all_files is migrated (true = all, false = aibody); this key wins when both exist",
     ("body", "idle_pose_interval_s"): "Slider 'Idle pose interval (s)' (version 59): quiet time before an idle pose change; "
-                                      "each wait is this value +/- 25 % at random (5-18000, default 30; the minimum was 30 before version 66). Old "
+                                      "each wait is this value +/- 25 % at random (1-18000, default 30; the minimum was 5 in v66-v73 and 30 before). Idle poses always use the AIBody poses (version 74; a legacy idle_pose_pool / idle_poses_all_files is ignored). Old "
                                       "idle_pose_min_s / idle_pose_max_s are migrated to their mean",
     ("body", "pose_root_reset"): "Toggle 'Center body on control point' (version 63, default on): when a pose is applied "
                                  "the pose is kept, but the hips are put back over the AI character's control point "
@@ -101,6 +96,10 @@ DESCRIPTIONS = {
     ("ai", "persona"): "Persona / system prompt for the language model (xAI: 'instructions')",
     ("ai", "language"): "'auto' or a language code (de, en, ...): STT bias and TTS language",
     ("ai", "fallback"): "Engines used when the selected one has no API key or a request fails",
+    ("ai", "grok_bot_exe_path"): "Version 74, optional: full path of the Grok Bot exe (or its folder) used to start Grok Bot. "
+                                 "Empty (default) = look it up: PATH, then the per-user uninstall entry and "
+                                 "%LOCALAPPDATA%\\Programs. If it is not found the start reports: the Grok Bot installation may have "
+                                 "failed or it is not in PATH; add it to PATH or set this key",
     ("ai", "bridge"): "Version 71: the Grok Bot bridge queue (ai.driver grok_bot), docs/GROK_BOT_BRIDGE.md. An utterance "
                       "nobody claims within claim_timeout_s (no_consumer_timeout_s while no consumer polls) or answers "
                       "within answer_timeout_s is answered by this app itself (direct method) if fallback_direct is true",

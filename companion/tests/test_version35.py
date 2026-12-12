@@ -139,6 +139,7 @@ class IdlePoseSchedulerTests(unittest.TestCase):
 
 
 class IdlePosePluginTests(unittest.TestCase):
+    @unittest.skip("superseded in version 74 (SOP-39): idle pose pool menu removed, interval minimum 1 s; see test_version74")
     def test_body_wires_the_scheduler_ui_settings_and_cooldown(self):
         body = source("Body.cs")
         for part in ('new JSONStorableBool("Idle poses", true', '"Idle pose interval (s)"',
