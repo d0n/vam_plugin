@@ -47,6 +47,38 @@ class HttpServer:
         self._wanted = port
         self._server: _Server | None = None
         self._thread: threading.Thread | None = None
+        self._stopping = False  # version 75: True after stop(); a dead thread is then no crash
+        self.restarts = 0
+
+    @property
+    def alive(self) -> bool:
+        """Version 75: True while the serve thread runs (the watchdog in RemoteControl.check_http restarts it)."""
+        return self._thread is not None and self._thread.is_alive()
+
+    @property
+    def stopping(self) -> bool:
+        return self._stopping
+
+    def _serve(self, server: _Server) -> None:
+        try:
+            server.serve_forever(poll_interval=0.2)
+        except BaseException as e:  # noqa: BLE001 - logged; check_http restarts the listener
+            log.error("Remote HTTP listener thread stopped unexpectedly: %r", e)
+
+    def restart(self) -> None:
+        """Version 75: closes what is left of the old listener and binds the same port again (raises OSError)."""
+        old, self._server = self._server, None
+        if old is not None:
+            try:
+                old.server_close()
+            except OSError:
+                pass
+        if old is not None and not self._wanted:
+            self._wanted = old.server_address[1]
+        self._thread = None
+        self._stopping = False
+        self.start()
+        self.restarts += 1
 
     @property
     def port(self) -> int:
@@ -57,11 +89,12 @@ class HttpServer:
         server = _Server((LOOPBACK, self._wanted), _make_handler(remote))  # raises OSError if the port is taken
         server.timeout = 0.5
         self._server = server
-        self._thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.2},
-                                        name="aibody-remote-http", daemon=True)
+        self._stopping = False
+        self._thread = threading.Thread(target=self._serve, args=(server,), name="aibody-remote-http", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
+        self._stopping = True
         if self._server is not None:
             self._server.shutdown()
             self._server.server_close()

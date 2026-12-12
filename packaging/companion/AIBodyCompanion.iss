@@ -90,6 +90,7 @@ UninstallDisplayIcon={app}\AIBody Companion.exe
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 Name: "autostart"; Description: "Start with Windows"; Flags: unchecked
+Name: "watchdogautostart"; Description: "Autostart with watchdog (restarts AIBody Companion if it crashes or hangs)"; Flags: unchecked
 ; Version 61: Grok Bot is OPT-IN (unchecked by default); the default install stays the direct method. local = download
 ; the Grok Bot desktop app from the official release feed, install it silently per user (/S) and switch AIBody to the
 ; Grok Bot bridge (config.json ai.driver = grok_bot, remote.enabled = true); cloud = install nothing more, keep the direct
@@ -102,6 +103,10 @@ Name: "grokbot\cloud"; Description: "Grok's cloud only: install nothing more, ke
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#VarFile}"; DestDir: "{code:AddonDir}"; Flags: ignoreversion; Check: HaveVamDir
+
+[Registry]
+; Version 75 (SOP-42): opt-in, per user (HKCU, no admin rights): start AIBody Companion supervised by its watchdog at sign-in.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AIBody Companion Watchdog"; ValueData: """{app}\AIBody Companion.exe"" --watchdog"; Tasks: watchdogautostart; Flags: uninsdeletevalue
 
 [Icons]
 Name: "{group}\AIBody Companion"; Filename: "{app}\AIBody Companion.exe"

@@ -87,6 +87,14 @@ HEARTBEAT_INTERVAL_S = 2.0  # companion_heartbeat rate
 # backlog: the next answer replaces it (stop_speaking + interrupt) instead of queueing behind it; the backlog is logged.
 BACKLOG_STALL_S = 4.0
 BACKLOG_LOG_EVERY_S = 10.0
+# Version 75 (SOP-42): clips the plugin never started are given up after this long (the log stopped repeating then), the
+# backlog / "Utterance held" warnings back off (10 s, 20 s, 40 s ... up to 300 s), and the app writes a heartbeat file the
+# watchdog (winapp --watchdog) reads.
+BACKLOG_EXPIRE_S = 60.0
+BACKLOG_LOG_MAX_EVERY_S = 300.0
+HELD_LOG_EVERY_S = 60.0
+ALIVE_FILE = "companion.alive"
+ALIVE_EVERY_S = 5.0
 MERGE_SILENCE_S = 0.3  # between utterances merged into one turn
 # Version 56: the xAI realtime session is closed this long after VaM went away, and not opened at all when VaM has not
 # connected this long after the start; it reopens by itself when the plugin is back.
@@ -259,6 +267,10 @@ class Companion:
         self._unstarted: dict[str, float] = {}
         self._last_speak_turn: Any = None
         self._last_backlog_log = -1e9
+        self._backlog_log_every = BACKLOG_LOG_EVERY_S  # version 75: grows while the backlog stays
+        self._last_held_log = -1e9
+        self._held_unlogged = 0
+        self._last_alive = -1e9
         self._held_input: list[tuple[str, Any, float | None]] = []
         self._last_input: tuple[str, Any, float | None] | None = None
         self._answer_dropped = False
@@ -330,6 +342,7 @@ class Companion:
         self._send_mic_state_if_changed()
         self._drain_results()
         self._log_backlog()
+        self._write_alive()
         self._maybe_nudge()
         self._maybe_scene_event()
         self._maybe_emotion()
@@ -1305,7 +1318,7 @@ class Companion:
             if self._disconnected_at is not None:
                 # Version 54: the plugin is away; answered when it is back (only the newest, _after_gap)
                 self._held_input.append(("audio", utterance, t0))
-                log.info("Utterance held: the plugin is not connected (answered when it is back)")
+                self._log_held()
                 return ""
             self._last_input = ("audio", utterance, t0)
             self._submit("audio", utterance, t0)
@@ -1838,13 +1851,54 @@ class Companion:
             return False
         return self._oldest_unstarted() >= BACKLOG_STALL_S
 
+    def _log_held(self) -> None:
+        """Version 75: "Utterance held" at most once per HELD_LOG_EVERY_S (with the count held meanwhile)."""
+        now = self._clock()
+        self._held_unlogged += 1
+        if now - self._last_held_log < HELD_LOG_EVERY_S:
+            return
+        self._last_held_log = now
+        log.info("Utterance held: the plugin is not connected (answered when it is back)%s",
+                 f" - {self._held_unlogged} utterance(s) since the last note" if self._held_unlogged > 1 else "")
+        self._held_unlogged = 0
+
+    def _expire_backlog(self) -> int:
+        """Version 75: drops clips the plugin has not started for BACKLOG_EXPIRE_S. Returns how many."""
+        now = self._clock()
+        old = [k for k, t in self._unstarted.items() if now - t >= BACKLOG_EXPIRE_S]
+        for k in old:
+            del self._unstarted[k]
+        if old:
+            log.warning("Speech backlog: %d clip(s) not started for %.0f s or more expired (given up; the plugin "
+                        "is not playing them)", len(old), BACKLOG_EXPIRE_S)
+        return len(old)
+
+    def _write_alive(self) -> None:
+        """Version 75 (SOP-42): logs/companion.alive every ALIVE_EVERY_S (time and PID) for winapp --watchdog."""
+        now = self._clock()
+        if now - self._last_alive < ALIVE_EVERY_S or not self.cfg.vam_root:
+            return
+        self._last_alive = now
+        try:
+            folder = Path(self.cfg.vam_root) / logsetup.LOG_SUBDIR
+            folder.mkdir(parents=True, exist_ok=True)
+            import os
+            (folder / ALIVE_FILE).write_text(f"{time.time():.0f} pid={os.getpid()} version={__version__}\n", encoding="utf-8")
+        except OSError as e:
+            log.debug("Could not write %s: %s", ALIVE_FILE, e)
+
     def _log_backlog(self) -> None:
-        """Version 54: one line every BACKLOG_LOG_EVERY_S while the plugin sits on speech it does not start."""
+        """Version 54: one line while the plugin sits on speech it does not start; version 75: the pause between the
+        lines doubles (10 s ... 300 s) while it stays, and clips older than BACKLOG_EXPIRE_S expire."""
+        self._expire_backlog()
         if not self._backlog_stalled():
+            self._backlog_log_every = BACKLOG_LOG_EVERY_S
             return
         now = self._clock()
-        if now - self._last_backlog_log < BACKLOG_LOG_EVERY_S:
+        if now - self._last_backlog_log < self._backlog_log_every:
             return
+        if self._last_backlog_log > -1e8:
+            self._backlog_log_every = min(self._backlog_log_every * 2, BACKLOG_LOG_MAX_EVERY_S)
         self._last_backlog_log = now
         log.warning("Speech backlog: %d clip(s) sent to the plugin have not started (oldest %.0f s) - VaM is not playing "
                     "them (frozen, Freeze Motion/Sound on, or the clip does not load)", len(self._unstarted), self._oldest_unstarted())

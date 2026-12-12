@@ -37,6 +37,7 @@ class LoadOnceTests(unittest.TestCase):
         self.assertLess(update.index("if (_hold > 0f)"), update.index("ApplyOffset(_head"))
         self.assertIn("return finished;", update[update.index("if (_hold > 0f)"):update.index("ApplyOffset(_head")])
 
+    @unittest.skip("superseded in version 75 (SOP-43): two Add Pose buttons, recursive pose scan, full pose paths; see test_version75")
     def test_only_pose_presets(self):
         scan = method_body(self.pc, "public void ScanPoseFiles()")
         self.assertIn('if (!lower.EndsWith(".vap")) continue;', scan)

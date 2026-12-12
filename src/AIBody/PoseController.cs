@@ -44,8 +44,14 @@ namespace AIBody
         public IEnumerable<string> GestureNames { get { return new List<string>(_gestures.Keys); } }   // copy, no key enumerator
 
         /// <summary>VaM's pose preset folders that are listed (top level only, .vap / .json).</summary>
-        public static readonly string[] PoseFolders = { "Custom/Atom/Person/Pose", "Custom/Atom/Person/Pose/AIBody" };
-        public const int MaxPoseFiles = 200;
+        /// Version 75 (SOP-43): also Saves/Person/Pose, every folder scanned recursively (sub folders such as
+        /// Saves/Person/Pose/don), plus config.json poses.folders (ExtraFolders).</summary>
+        public static readonly string[] PoseFolders = { "Custom/Atom/Person/Pose", "Custom/Atom/Person/Pose/AIBody", "Saves/Person/Pose" };
+        public const int MaxPoseFiles = 1000;      // version 75 (200 before)
+        public const int MaxScanDepth = 4;         // version 75: sub folder levels below each pose folder
+        public const int MaxScanFolders = 200;     // version 75: folders visited per scan, so a huge library cannot stall VaM
+        /// <summary>Version 75: config.json poses.folders (relative to the VaM folder), scanned after PoseFolders.</summary>
+        public readonly List<string> ExtraFolders = new List<string>();
 
         private readonly Dictionary<string, string> _poseFiles =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -155,29 +161,82 @@ namespace AIBody
         {
             _poseFiles.Clear();
             int folders = 0;
-            foreach (string folder in PoseFolders)
+            List<string> roots = new List<string>(PoseFolders);
+            for (int i = 0; i < ExtraFolders.Count; i++) roots.Add(ExtraFolders[i]);
+            List<string> visited = new List<string>();
+            for (int i = 0; i < roots.Count; i++) folders += ScanFolder(roots[i], 0, visited);
+            PoseScanNote = _poseFiles.Count + " pose files in " + string.Join(", ", roots.ToArray()) + " (with sub folders)"
+                + (folders == 0 ? " (folders not readable or empty)" : "")
+                + (_poseFiles.Count >= MaxPoseFiles ? " (limit " + MaxPoseFiles + " reached)" : "")
+                + (visited.Count >= MaxScanFolders ? " (folder limit " + MaxScanFolders + " reached)" : "");
+        }
+
+        /// <summary>Version 75: one folder and its sub folders (depth MaxScanDepth, MaxScanFolders in total). Returns
+        /// how many folders could be read.</summary>
+        private int ScanFolder(string folder, int depth, List<string> visited)
+        {
+            string norm = (folder ?? "").Replace('\\', '/').TrimEnd('/');
+            string key = norm.ToLowerInvariant();
+            if (norm.Length == 0 || visited.Contains(key) || visited.Count >= MaxScanFolders) return 0;
+            visited.Add(key);
+            string[] files = null;
+            // TODO(verify): GetFiles on a Custom/ or Saves/Person folder in the sandbox (E11 lists Saves/PluginData).
+            try { files = FileManagerSecure.GetFiles(norm); }
+            catch (Exception) { files = null; }   // folder missing or not readable
+            if (files == null) return 0;
+            int read = 1;
+            foreach (string f in files)
             {
-                string[] files = null;
-                // TODO(verify): GetFiles on a Custom/ folder in the sandbox (E11 lists Saves/PluginData).
-                try { files = FileManagerSecure.GetFiles(folder); }
-                catch (Exception) { files = null; }   // folder missing or not readable
-                if (files == null) continue;
-                folders++;
-                foreach (string f in files)
-                {
-                    if (_poseFiles.Count >= MaxPoseFiles) break;
-                    string lower = f.ToLowerInvariant();
-                    // Version 52: pose presets only (.vap); a .json there is no pose preset and PosePresets cannot load it.
-                    if (!lower.EndsWith(".vap")) continue;
-                    string name = f.Replace('\\', '/');
-                    name = name.Substring(name.LastIndexOf('/') + 1);
-                    name = name.Substring(0, name.LastIndexOf('.'));
-                    if (name.StartsWith("Preset_")) name = name.Substring(7);
-                    if (name.Length > 0 && !_poseFiles.ContainsKey(name)) _poseFiles[name] = f.Replace('\\', '/');
-                }
+                if (_poseFiles.Count >= MaxPoseFiles) break;
+                // Version 52: pose presets only (.vap); a .json there is no pose preset and PosePresets cannot load it.
+                if (!f.ToLowerInvariant().EndsWith(".vap")) continue;
+                AddPoseFile(f.Replace('\\', '/'));
             }
-            PoseScanNote = _poseFiles.Count + " pose files in " + string.Join(", ", PoseFolders)
-                + (folders == 0 ? " (folders not readable or empty)" : "");
+            if (depth >= MaxScanDepth) return read;
+            string[] dirs = null;
+            try { dirs = FileManagerSecure.GetDirectories(norm); }   // E39b
+            catch (Exception) { dirs = null; }
+            if (dirs == null) return read;
+            foreach (string d in dirs) read += ScanFolder(d, depth + 1, visited);
+            return read;
+        }
+
+        /// <summary>Version 75: the menu name of a pose file. A name already taken by another file is qualified with its
+        /// folder ("don/sit"), then with the full path, so poses of Custom/, Saves/ and packages never collide.</summary>
+        public static string PoseKeyFor(string path, Dictionary<string, string> taken)
+        {
+            string p = path.Replace('\\', '/');
+            string name = p.Substring(p.LastIndexOf('/') + 1);
+            int dot = name.LastIndexOf('.');
+            if (dot > 0) name = name.Substring(0, dot);
+            if (name.StartsWith("Preset_")) name = name.Substring(7);
+            if (name.Length == 0) return null;
+            string existing;
+            if (!taken.TryGetValue(name, out existing) || existing.ToLowerInvariant() == p.ToLowerInvariant()) return name;
+            string dir = p.Substring(0, Math.Max(0, p.LastIndexOf('/')));
+            string parent = dir.Substring(dir.LastIndexOf('/') + 1);
+            string qualified = parent.Length > 0 ? parent + "/" + name : name;
+            if (!taken.TryGetValue(qualified, out existing) || existing.ToLowerInvariant() == p.ToLowerInvariant()) return qualified;
+            return dir + "/" + name;
+        }
+
+        private void AddPoseFile(string path)
+        {
+            if (PoseNameOfFile(path) != null) return;   // the same file through two folders
+            string key = PoseKeyFor(path, _poseFiles);
+            if (key != null && !_poseFiles.ContainsKey(key)) _poseFiles[key] = path;
+        }
+
+        /// <summary>Version 75: sets config.json poses.folders (relative to the VaM folder; empty = none).</summary>
+        public void SetExtraFolders(List<string> folders)
+        {
+            ExtraFolders.Clear();
+            if (folders == null) return;
+            for (int i = 0; i < folders.Count; i++)
+            {
+                string f = (folders[i] ?? "").Trim().Replace('\\', '/').Trim('/');
+                if (f.Length > 0 && f.IndexOf(':') < 0 && f.IndexOf("..") < 0 && !ExtraFolders.Contains(f)) ExtraFolders.Add(f);
+            }
         }
 
         /// <summary>Self test: null if the pose storage LoadPose uses is there, else why not.</summary>
@@ -260,7 +319,10 @@ namespace AIBody
             LastJsonSubstitute = false;
             LastJsonProblem = "";
             string actual = PoseVocabulary.Resolve(entry, PoseNames);
-            string problem = actual == null ? "this character has no pose '" + entry.Pose + "'" : TryApply(actual);
+            string missing = SavedPathProblem(entry);   // version 75: a clear warning instead of a silent substitute
+            if (missing != null)
+                Log.Warn("Pose command '" + entry.Command + "': " + missing + ". A substitute pose is used; link the pose again with Add Pose.");
+            string problem = actual == null ? "this character has no pose '" + entry.Pose + "'" : (missing ?? TryApply(actual));
             if (problem == null) { LastJsonPose = actual; return null; }
             if (actual != null && OnPoseBroken != null) OnPoseBroken(actual);
             for (int i = 0; i < MaxSubstituteTries && SubstituteFor != null; i++)
@@ -279,6 +341,16 @@ namespace AIBody
                 else break;
             }
             return "pose command '" + entry.Command + "': " + problem + ", and no other pose could be loaded instead";
+        }
+
+        /// <summary>Version 75: why the saved full pose path of a command cannot be used (missing or unreadable), or null.
+        /// Package paths (Author.Package.N:/...) are not checked here; they are loaded and a failure is reported then.</summary>
+        public static string SavedPathProblem(PoseCommand entry)
+        {
+            if (entry == null || !PoseVocabulary.IsPosePath(entry.Pose) || entry.Pose.IndexOf(":/") >= 0) return null;
+            bool exists = true;
+            try { exists = FileManagerSecure.FileExists(entry.Pose); } catch (Exception) { exists = false; }
+            return exists ? null : "the saved pose path was not found or is unreadable: " + entry.Pose;
         }
 
         /// <summary>Version 59: loads one pose; null = ok, else why not (missing file, load error, exception).</summary>

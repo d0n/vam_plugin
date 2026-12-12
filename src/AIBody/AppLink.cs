@@ -20,6 +20,13 @@ namespace AIBody
 
         private const float HeartbeatInterval = 2f;
         private const float AppTimeout = 6f;
+        // Version 75 (SOP-42 layer 3): "Companion not responding" after this long without a heartbeat; after
+        // RestartRequestAfter one restart_request goes to the outbox (file channel) for the watchdog (winapp --watchdog).
+        public const float NotRespondingAfter = 15f;
+        public const float RestartRequestAfter = 60f;
+        private bool _notRespondingLogged;
+        private bool _restartRequested;
+        private FileTransport _file;
 
         private readonly MVRScript _plugin;
         private readonly string _pluginVersion;
@@ -325,6 +332,7 @@ namespace AIBody
             _mic = mic;
 
             _plugin.RegisterAction(new JSONStorableAction("Reconnect", Restart));
+            _plugin.RegisterAction(new JSONStorableAction("Request Companion restart", RequestCompanionRestart));   // version 75
         }
 
         public const string XaiTokenLabel = "XAI API Token";
@@ -1374,6 +1382,9 @@ namespace AIBody
             if (_activeJson == null || !_activeJson.val || _filePollJson == null) return;
             LoadSettingsFile();   // also reads connection.network_port
             FileTransport file = new FileTransport(ChannelDir, _filePollJson.val, OnPayload);
+            _file = file;
+            _notRespondingLogged = false;
+            _restartRequested = false;
             if (NetworkActive)
             {
                 _network = new NetworkTransport(file, new SocketLink(_networkPort, OnPayload));
@@ -1519,6 +1530,9 @@ namespace AIBody
                 _lastSession = session;
                 Log.Info("Companion app " + _appVersion + " connected (session " + session + ")");
                 _seenEpoch = -1; // forces ready + config in Update
+                _heartbeatTimer = 0f;          // version 75: a clean link state after a reconnect
+                _notRespondingLogged = false;
+                _restartRequested = false;
                 if (appRestarted && OnAppRestarted != null) OnAppRestarted();
             }
             JSONClass available = msg["engines_available"] as JSONClass;
@@ -1626,6 +1640,22 @@ namespace AIBody
             }
         }
 
+        /// <summary>Version 75: writes one restart_request event into the outbox (file channel). The plugin cannot start
+        /// programs (VaM sandbox); the optional watchdog (winapp --watchdog) reads the file and restarts the companion.</summary>
+        public void RequestCompanionRestart()
+        {
+            _restartRequested = true;
+            if (_file == null) return;
+            try
+            {
+                JSONClass evt = Protocol.NewEvent("restart_request");
+                evt["reason"] = "no companion heartbeat for " + _appAge.ToString("0") + " s";
+                _file.Send(evt);
+                Log.Info("Companion restart requested (outbox restart_request; only the watchdog autostart acts on it)");
+            }
+            catch (Exception e) { Log.Warn("Companion restart request could not be written: " + e.Message); }
+        }
+
         // ---------------------------------------------------------------- frame loop
 
         public void Update(float dt)
@@ -1657,6 +1687,16 @@ namespace AIBody
                     _appSession = null;
                 }
                 _appAlive = alive;
+                if (!alive && _lastSession != null)
+                {
+                    if (_appAge >= NotRespondingAfter && !_notRespondingLogged)
+                    {
+                        _notRespondingLogged = true;
+                        Log.Warn("Companion not responding (no heartbeat for " + NotRespondingAfter.ToString("0") + " s). "
+                            + "With the watchdog autostart it is restarted by itself; otherwise start AIBody Companion again.");
+                    }
+                    if (_appAge >= RestartRequestAfter && !_restartRequested) RequestCompanionRestart();
+                }
 
                 _heartbeatTimer += dt;
                 if (connected && _heartbeatTimer >= HeartbeatInterval)
@@ -1721,6 +1761,8 @@ namespace AIBody
                 }
                 if (_latency != null) text += LatencyLine() + "\n";
             }
+            else if (_lastSession != null && _appAge >= NotRespondingAfter) text += "<color=red>Companion not responding</color> (no heartbeat for "
+                + _appAge.ToString("0") + " s). It reconnects by itself once the app runs again" + (_restartRequested ? "; a restart was requested from the watchdog" : "") + ".\n";
             else if (_lastSession != null) text += "Companion app: connection lost (no heartbeat). It reconnects by itself once the app runs again; if it should be running, look at its console window.\n";
             else text += "Companion app: not connected\n";   // version 35: no start instructions in the menu (README, log)
             return text;

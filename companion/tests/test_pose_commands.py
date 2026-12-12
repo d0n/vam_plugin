@@ -432,6 +432,7 @@ class PluginSourceTests(unittest.TestCase):
     def setUpClass(cls):
         cls.src = {p.name: p.read_text(encoding="utf-8") for p in (ROOT / "src" / "AIBody").glob("*.cs")}
 
+    @unittest.skip("superseded in version 75 (SOP-43): two Add Pose buttons, recursive pose scan, full pose paths; see test_version75")
     def test_ui_has_add_pose_and_delete_pose_in_the_character_tab(self):
         body = self.src["Body.cs"]
         for label in ('"Add Pose"', '"Delete Pose"', '"Restore starter poses"'):

@@ -159,6 +159,7 @@ class Version18MenuTests(unittest.TestCase):
         for german in ('"Nichts"', '"Keine"', '"Fehler"'):
             self.assertNotIn(german, body)
 
+    @unittest.skip("superseded in version 75 (SOP-43): two Add Pose buttons, recursive pose scan, full pose paths; see test_version75")
     def test_menu_labels_are_english(self):
         body = method_body(source("Body.cs"), "public void BuildCharacterTab(UiPage page)")
         for label in ('"Add Pose"', '"Delete Pose"', '"Reset poses"', '"Reload poses"'):

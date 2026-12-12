@@ -47,6 +47,8 @@ class SocketTransport(Transport):
         self._peer: tuple[str, int] | None = None
         self._last_seen = 0.0
         self.error = ""  # why the socket could not be opened (shown by the caller)
+        self.rebinds = 0  # version 75: how often the socket was opened again after an error / a dead receiver
+        self._rebind_fail = 0
 
     @property
     def running(self) -> bool:
@@ -97,12 +99,57 @@ class SocketTransport(Transport):
                 continue
             except ConnectionResetError:
                 continue  # Windows: an earlier datagram to a port nobody listens on
-            except OSError:
+            except OSError as e:
                 if not self._running:
                     return
-                time.sleep(0.05)
+                # version 75 (SOP-42 layer 1): an unexpected socket error - open the socket again (with backoff)
+                if not self._rebind(f"socket error {e}"):
+                    time.sleep(min(0.05 * (2 ** min(self._rebind_fail, 6)), 2.0))
                 continue
             self._handle_datagram(data, addr)
+
+    def _open(self) -> socket.socket:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.bind((LOOPBACK, self.port))  # loopback only, on purpose
+            sock.settimeout(0.2)
+        except OSError:
+            sock.close()
+            raise
+        return sock
+
+    def _rebind(self, why: str) -> bool:
+        """Version 75: closes the socket and binds the same loopback port again. True on success."""
+        old = self._sock
+        if old is not None:
+            try:
+                old.close()
+            except OSError:
+                pass
+        try:
+            self._sock = self._open()
+        except OSError as e:
+            self._sock = None if not self._running else old
+            self._rebind_fail += 1
+            if self._rebind_fail in (1, 10) or self._rebind_fail % 100 == 0:
+                log.warning("Network listener: could not reopen 127.0.0.1:%d after %s (%s)", self.port, why, e)
+            return False
+        self._rebind_fail = 0
+        self.rebinds += 1
+        with self._lock:
+            self._peer = None  # the plugin says hello again
+        log.warning("Network listener reopened on 127.0.0.1:%d after %s (rebind %d)", self.port, why, self.rebinds)
+        return True
+
+    def check_alive(self) -> bool:
+        """Version 75: called by the main loop; restarts the receiver thread (rebinding the socket) if it died."""
+        if not self._running or (self._thread is not None and self._thread.is_alive()):
+            return False
+        log.warning("Network listener: receiver thread had stopped")
+        self._rebind("a dead receiver thread")
+        self._thread = threading.Thread(target=self._receive_loop, name="aibody-socket", daemon=True)
+        self._thread.start()
+        return True
 
     def _handle_datagram(self, data: bytes, addr: tuple[str, int]) -> None:
         if addr[0] != LOOPBACK:
@@ -153,6 +200,7 @@ class SocketTransport(Transport):
         return self._send_to(peer, command)
 
     def poll_events(self) -> list[dict[str, Any]]:
+        self.check_alive()
         with self._lock:
             events = list(self._events)
             self._events.clear()

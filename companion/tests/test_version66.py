@@ -378,6 +378,7 @@ class ExpressionGestureMenuRemovedTests(TestCase):
                     continue   # the Poses section is unchanged (the button reloads gestures.json, which holds poses)
                 self.assertNotRegex(m.group(1), r"(?i)expression|gesture", f + ": " + m.group(0))
 
+    @unittest.skip("superseded in version 75 (SOP-43): two Add Pose buttons, recursive pose scan, full pose paths; see test_version75")
     def test_poses_section_is_unchanged(self):
         tab = method_body(src("Body.cs"), "public void BuildCharacterTab(UiPage page)")
         for part in ('page.Header("<b>Poses</b>");', "page.ScrollablePopup(_poseCommandChoiceJson);", 'page.Button("Apply Pose", ApplyPoseCommandNow);',

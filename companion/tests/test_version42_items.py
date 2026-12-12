@@ -6,6 +6,8 @@ v41 test said plugin=40: the scene pinned d0n.AIBody.40, so the v41 audio code n
 """
 from __future__ import annotations
 
+import unittest
+
 import json
 import re
 import zipfile
@@ -44,6 +46,7 @@ class PoseMenuTests(TestCase):
         self.body = source("Body.cs")
         self.tab = method_body(self.body, "public void BuildCharacterTab(UiPage page)")
 
+    @unittest.skip("superseded in version 75 (SOP-43): two Add Pose buttons, recursive pose scan, full pose paths; see test_version75")
     def test_exact_order_of_the_poses_section(self):
         poses = self.tab[self.tab.index('"<b>Poses</b>"'):]
         order = ['"<b>Poses</b>"', "ScrollablePopup(_poseCommandChoiceJson)", '"Apply Pose"', '"Add Pose"', "NewPoseCommandLabel",
@@ -68,6 +71,7 @@ class PoseMenuTests(TestCase):
         self.assertIn("_syncingPoseMenu = true", quiet)
         self.assertIn("finally", quiet)
 
+    @unittest.skip("superseded in version 75 (SOP-43): two Add Pose buttons, recursive pose scan, full pose paths; see test_version75")
     def test_add_pose_uses_the_file_browser_then_the_command_field(self):
         start = method_body(self.body, "private void StartAddPose()")
         self.assertIn("SuperController.singleton.GetMediaPathDialog(OnPoseFileChosen, \"vap\", PoseBrowseFolder, false, true)", start)

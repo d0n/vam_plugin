@@ -460,7 +460,8 @@ namespace AIBody
                 page.ScrollablePopup(_poseCommandChoiceJson);
                 page.Button("Apply Pose", ApplyPoseCommandNow);   // version 52: the only way the menu applies a pose
             }
-            page.Button("Add Pose", StartAddPose);
+            page.Button("Add Pose (Custom)", StartAddPoseCustom);   // version 75: two start folders
+            page.Button("Add Pose (Saves)", StartAddPoseSaves);
             if (_addPosePose != null)
             {
                 page.Header(NewPoseCommandLabel);   // the label of the field below
@@ -480,6 +481,8 @@ namespace AIBody
         public const string NewPoseCommandLabel = "New pose command";
         /// <summary>Where Add Pose opens VaM's file browser (VaM's own pose folder, PoseController.PoseFolders[0]).</summary>
         public const string PoseBrowseFolder = "Custom/Atom/Person/Pose";
+        /// <summary>Version 75: where Add Pose (Saves) opens the file browser (VaM's Save Pose folder).</summary>
+        public const string PoseBrowseFolderSaves = "Saves/Person/Pose";
 
         /// <summary>Info for the tab "AI Character" in the big field on the left.</summary>
         public string CharacterInfoText()
@@ -701,7 +704,7 @@ namespace AIBody
                 + "(\"please sit down now\"; not after \"don't\" or \"never\"). Any command whose pose file is missing or broken loads "
                 + "a random pose of the idle pool instead (substitute; failed files and the current pose skipped), else the Idle default pose. Choosing an entry in <b>Pose command</b> only selects it; <b>Apply Pose</b> applies it (as often as "
                 + "you press it). A pose is loaded once and the idle head motion holds still for a second meanwhile; while Dollmaster "
-                + "is active it poses the body and pose commands wait. Only pose presets (.vap) work. <b>Add Pose</b> opens VaM's file browser in " + PoseBrowseFolder + ": choose the pose file, then type "
+                + "is active it poses the body and pose commands wait. Only pose presets (.vap) work. <b>Add Pose (Custom)</b> / <b>Add Pose (Saves)</b> open VaM's file browser in " + PoseBrowseFolder + " / " + PoseBrowseFolderSaves + ": choose the pose file, then type "
                 + "the spoken command into <b>New pose command</b> (it starts with the file name) and press <b>Save pose command</b>"
                 + " (<b>Cancel Add Pose</b> drops it). <b>Delete Pose</b> removes the command chosen in <b>Pose command</b>. "
                 + "<b>Reset poses</b> puts both people back where the scene placed them, first the AI, then the client. "
@@ -709,15 +712,18 @@ namespace AIBody
         }
 
         /// <summary>Add Pose step 1 (version 42, Don 18:27): VaM's file browser for the pose file (E37).</summary>
-        private void StartAddPose()
+        private void StartAddPoseCustom() { StartAddPose(PoseBrowseFolder); }
+        private void StartAddPoseSaves() { StartAddPose(PoseBrowseFolderSaves); }
+
+        private void StartAddPose(string folder)
         {
             if (_poses == null) { Note("<color=red>Add Pose: PoseController missing</color>", true); return; }
             try
             {
                 // E37: vam-timeline calls GetMediaPathDialog(callback, ext, folder, false, true) on 1.20+; false = only
                 // VaM's folders and packages (a file outside VaM could not be loaded in the sandbox anyway).
-                SuperController.singleton.GetMediaPathDialog(OnPoseFileChosen, "vap", PoseBrowseFolder, false, true);
-                Note("Add Pose: choose the pose file in VaM's file browser (" + PoseBrowseFolder + ").", false);
+                SuperController.singleton.GetMediaPathDialog(OnPoseFileChosen, "vap", folder, false, true);
+                Note("Add Pose: choose the pose file in VaM's file browser (" + folder + ").", false);
             }
             catch (Exception e)
             {
@@ -732,8 +738,9 @@ namespace AIBody
             try { path = FileManagerSecure.NormalizePath(path); }   // E37 (Timeline L214)
             catch (Exception) { }
             path = path.Replace('\\', '/');
-            string name = _poses != null ? _poses.PoseNameOfFile(path) : null;
-            _addPosePose = name ?? path;   // a listed pose keeps its name (the AI and the left field show it); else the path
+            // Version 75 (SOP-43): always the full path, never the short name - a pose in a sub folder, a package or past the
+            // scan limit then still loads after a reload.
+            _addPosePose = path;
             _addPoseFile = path;
             string label = path.Substring(path.LastIndexOf('/') + 1);
             int dot = label.LastIndexOf('.');
@@ -749,10 +756,17 @@ namespace AIBody
         {
             if (_poses == null || _addPosePose == null) { Note("<color=red>Add Pose: choose a pose file first</color>", true); return; }
             string command = _poseCommandTextJson.val;
+            PoseCommand before = _poses.Vocabulary.Match(PoseVocabulary.Collapse(command));
+            string oldPose = before != null ? before.Pose : null;
             string error = _poses.Vocabulary.Add(command, _addPosePose);
             if (error != null) { Note("<color=red>Add Pose: " + error + "</color>", true); return; }
             string added = PoseVocabulary.Collapse(command);
-            Note("Pose command added: '" + added + "' -> " + _addPoseFile, false);
+            if (oldPose != null)   // version 75: say clearly that an existing command was overwritten
+            {
+                Note("Pose command updated (overwritten): '" + added + "' -> " + _addPoseFile + " (was: " + oldPose + ")", false);
+                Log.Info("Add Pose: existing pose command '" + added + "' overwritten: " + oldPose + " -> " + _addPoseFile);
+            }
+            else Note("Pose command added: '" + added + "' -> " + _addPoseFile, false);
             _addPosePose = null;
             _addPoseFile = null;
             _poseCommandTextJson.val = "";
@@ -833,6 +847,16 @@ namespace AIBody
             if (_poses == null || root == null) return;
             JSONClass poses = root["poses"] as JSONClass;
             JSONArray list = poses != null ? poses["commands"] as JSONArray : null;
+            // Version 75: optional poses.folders = extra pose folders (relative to the VaM folder), scanned recursively.
+            JSONArray folderList = poses != null ? poses["folders"] as JSONArray : null;
+            List<string> extra = new List<string>();
+            if (folderList != null) for (int i = 0; i < folderList.Count; i++) extra.Add(folderList[i].Value);
+            if (extra.Count != _poses.ExtraFolders.Count || string.Join("|", extra.ToArray()) != string.Join("|", _poses.ExtraFolders.ToArray()))
+            {
+                _poses.SetExtraFolders(extra);
+                _poses.ScanPoseFiles();
+                _poolDirty = true;
+            }
             PoseVocabulary v = _poses.Vocabulary;
             v.Clear();
             if (list != null)
@@ -1139,6 +1163,12 @@ namespace AIBody
                 }
             }
             poses["commands"] = commands;
+            if (_poses != null && _poses.ExtraFolders.Count > 0)   // version 75: keep poses.folders
+            {
+                JSONArray folders = new JSONArray();
+                for (int i = 0; i < _poses.ExtraFolders.Count; i++) folders.Add(new JSONData(_poses.ExtraFolders[i]));
+                poses["folders"] = folders;
+            }
             root["poses"] = poses;
             if (Characters != null) Characters.WriteSettings(root);
         }

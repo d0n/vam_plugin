@@ -128,6 +128,11 @@ def parse_action(name: str, params: Any) -> dict[str, Any]:
     return {}  # stop
 
 
+HTTP_RESTART_MIN_S = 1.0  # version 75: first retry after the HTTP listener thread died
+HTTP_RESTART_MAX_S = 60.0  # backoff doubles up to this
+HTTP_STABLE_S = 60.0  # a listener alive this long after a restart resets the backoff
+
+
 class RemoteControl:
     """Settings, the action queue and the status snapshot. start() opens the servers, process() (main loop) runs actions."""
 
@@ -151,6 +156,10 @@ class RemoteControl:
         self._reply_lock = threading.Lock()
         self._fallbacks: queue.Queue[dict[str, Any]] = queue.Queue()  # version 71: ack result "fallback"
         self._driver: dict[str, Any] = {"requested": "direct", "active": "direct", "note": "", "last_event": 0}
+        # version 75 (SOP-42 layer 1): HTTP listener watchdog - restart with backoff when its thread died
+        self._http_backoff = HTTP_RESTART_MIN_S
+        self._http_retry_at = 0.0
+        self._http_since = 0.0
 
     # -- start / stop ------------------------------------------------------------------------------
 
@@ -189,6 +198,33 @@ class RemoteControl:
             if server is not None:
                 server.stop()
         self._http = self._osc = None
+
+    def check_http(self, now: float) -> bool:
+        """Version 75 (SOP-42 layer 1): if the HTTP listener thread died while the companion runs, rebind it with
+        backoff (1 s, 2 s, 4 s ... 60 s). Returns True when it was restarted now."""
+        http = self._http
+        if http is None or http.stopping:
+            return False
+        if http.alive:
+            if now - self._http_since >= HTTP_STABLE_S:
+                self._http_backoff = HTTP_RESTART_MIN_S
+            return False
+        if now < self._http_retry_at:
+            return False
+        try:
+            http.restart()
+        except OSError as e:
+            self._http_retry_at = now + self._http_backoff
+            log.warning("Remote HTTP listener is down and could not be reopened on port %s (%s); next try in %.0f s",
+                        self.http_port, e, self._http_backoff)
+            self._http_backoff = min(self._http_backoff * 2, HTTP_RESTART_MAX_S)
+            return False
+        self._http_since = now
+        self._http_retry_at = now + self._http_backoff
+        self._http_backoff = min(self._http_backoff * 2, HTTP_RESTART_MAX_S)
+        log.warning("Remote HTTP listener thread had stopped: reopened on http://%s:%d/ (restart %d)",
+                    LOOPBACK, http.port, http.restarts)
+        return True
 
     @property
     def http_bound_port(self) -> int:
@@ -342,6 +378,8 @@ class RemoteControl:
     def process(self, app: Companion) -> None:
         """Runs the queued actions and refreshes the status snapshot. Called from Companion.tick()."""
         now = app.clock_now()
+        if self.enabled:
+            self.check_http(now)
         if self.enabled and now - self._last_status >= STATUS_INTERVAL_S:
             self._last_status = now
             self._publish(app)

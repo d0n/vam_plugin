@@ -66,7 +66,7 @@ namespace AIBody
 
         public const int MaxCommands = 100;
         public const int MaxCommandChars = 60;
-        public const int MaxPoseChars = 200;
+        public const int MaxPoseChars = 512;   // version 75 (200 before): long .var / sub folder pose paths
 
         private readonly List<PoseCommand> _entries = new List<PoseCommand>();
 

@@ -597,6 +597,7 @@ class MenuLayoutTests(unittest.TestCase):
         voice = method_body(source("AppLink.cs"), "public void BuildVoiceSection(UiPage page)")
         self.order(voice, ["_voiceJson", "_sttJson", "_ttsJson", "Test tone via companion"])
 
+    @unittest.skip("superseded in version 75 (SOP-43): two Add Pose buttons, recursive pose scan, full pose paths; see test_version75")
     def test_left_texts_are_prose_with_bold_labels(self):
         link, body, mic, ai = source("AppLink.cs"), source("Body.cs"), source("MicConfig.cs"), source("AIBody.cs")
         wizard = source("CharacterWizard.cs")

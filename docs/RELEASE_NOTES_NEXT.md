@@ -1,22 +1,44 @@
-# Release notes of version 74 (12.12.2026)
+# Release notes of version 75 (12.12.2026)
 
-This text is the GitHub release v74.
+This text is the GitHub release v75.
 
-**AIBody v74**: download `AIBody Companion Setup.exe`; it installs AIBody Companion and the package `d0n.AIBody.74.var` (the plugin, the AI-Buddy scene with its thumbnail and the Dollmaster assets) into your VaM folder. `d0n.AIBody.74.var`, `AI-Buddy.json` and `AI-Buddy.jpg` are attached too, for installing by hand.
+**AIBody v75**: download `AIBody Companion Setup.exe`; it installs AIBody Companion and the package `d0n.AIBody.75.var` (the plugin, the AI-Buddy scene with its thumbnail and the Dollmaster assets) into your VaM folder. `d0n.AIBody.75.var`, `AI-Buddy.json` and `AI-Buddy.jpg` are attached too, for installing by hand.
 
-**Install:** double-click `AIBody Companion Setup.exe` (SmartScreen: **More info** > **Run anyway**); it runs over v73 and removes older `d0n.AIBody.<n>.var` / `.prefs` files as before. Start **AIBody Companion** first, then VaM, and load **AI-Buddy** from `d0n.AIBody.74`. Allow plugins from `d0n.AIBody.74` when VaM asks.
+**Install:** double-click `AIBody Companion Setup.exe` (SmartScreen: **More info** > **Run anyway**); it runs over v74 and removes older `d0n.AIBody.<n>.var` / `.prefs` files as before. Start **AIBody Companion** first, then VaM, and load **AI-Buddy** from `d0n.AIBody.75`. Allow plugins from `d0n.AIBody.75` when VaM asks.
 
-**Grok Bot mode (`ai.driver` = `grok_bot` in `config.json`):**
-- The **Voice** tab is hidden: no Companion connection section, no XAI API Token field, no API Reconnect (Grok Bot answers; the app's own web API is not used). If the Voice tab was open when Grok Bot became active (config.json loaded or reloaded), the plugin switches to **AI Character**.
-- The **Mute AI** checkbox (Config tab) is shown only for the API variant (`ai.driver` `direct`).
-- No double replies: when the app's direct fallback has already answered an utterance and Grok Bot's late `/api/say` (without an event id) arrives within 30 s, that late line is not spoken (HTTP 409 with a clear reason). Lines Grok Bot says on its own later are spoken as usual.
+## Bridge watchdog and stability (SOP-42)
 
-**Mute from Carina:** new remote action `POST /api/mute` (same token as every `/api/...` call: `Authorization: Bearer <remote.token>` or `X-AIBody-Token`). Body `{"command": "Carina tranquilo"}` mutes, `{"command": "Carina según"}` (also "Carina segun", any case) unmutes; `{"muted": true|false}` works too. See `docs/REMOTE.md`.
+**Layer 1 - the companion keeps itself alive:**
+- The remote HTTP listener is watched: if its thread dies while the companion runs, it is reopened on the same port with backoff (1 s, 2 s, 4 s ... 60 s).
+- The loopback UDP listener ("Network Active") reopens its socket after an unexpected socket error and restarts a dead receiver thread.
+- Heartbeat file `Saves/PluginData/AIBody/logs/companion.alive` (time, PID, version) every 5 s.
+- Speech clips the plugin never started expire after 60 s; the `Speech backlog` and `Utterance held` warnings back off (10 s, 20 s, 40 s ... up to 5 min / once per minute) instead of repeating every 10 s while the plugin is disconnected.
+- `logs/crash.log`: Python faulthandler output and unhandled thread exceptions.
+- An unexpected exception in the companion restarts it inside the app (at most 5 times in 60 s).
 
-**Idle poses:** the **Idle pose pool** menu is gone; idle poses always use the AIBody poses. Old saved values (`idle_pose_pool`, `idle_poses_all_files`) are ignored. **Idle pose interval** now goes down to **1 s** (up to 18000 s, default still 30 s).
+**Layer 2 - Windows supervisor `--watchdog`:** `AIBody Companion.exe --watchdog` runs the companion as a child process and restarts it when it exits with a non-zero code, when `companion.alive` is older than 30 s, when the remote HTTP port stops answering (only with `remote.enabled` true; 3 failed probes), or when the plugin left a `restart_request` in its outbox. Crash-loop protection: at most 5 restarts in 60 s, then a 5 minute pause. Each restart writes `logs/crash-<timestamp>.log` with the reason, the exit code and the last 50 lines of `companion.log`. Quitting from the tray (exit code 0) ends the watchdog too.
+- New optional setup task **Autostart with watchdog** (unchecked by default): a per-user Run entry (HKCU, no admin rights) that starts `AIBody Companion.exe --watchdog` at sign-in. The Grok Bot options stay unchecked by default.
 
-**Pose apply:** while a pose is applied, VaM's **Freeze Motion and Sound** is switched on and the physics simulation is paused for a few frames; about 0.3 s later Freeze Motion and Sound is set back to exactly what it was before (also when the pose load fails, and when the plugin is removed). VaM offers plugins one switch for motion and sound together and a short physics pause; there is no separate "freeze physics" or sound-only switch for plugins.
+**Layer 3 - the plugin:** after 15 s without a companion heartbeat the status shows **Companion not responding** (logged once). After 60 s the plugin writes one `restart_request` event into its outbox (file channel) - only the watchdog acts on it. New trigger action **Request Companion restart**. The link state (heartbeat timer, flags, ready/config) is reset cleanly when the companion connects again.
 
-**Grok Bot start:** "Start Grok Bot now" (only with the unchecked Grok Bot option) now looks for the exe in this order: `ai.grok_bot_exe_path` in `config.json` (new, optional, empty by default), `PATH`, the Grok Bot uninstall entry, `%LOCALAPPDATA%\Programs`. If it is not found you get a clear message (the Grok Bot installation may have failed or it is not in PATH: add it to PATH or set `ai.grok_bot_exe_path`), also in `Saves/PluginData/AIBody/logs/grok_bot_setup.log`.
+## Poses (SOP-43)
 
-The Grok Bot options in the setup stay unchecked by default.
+- **Add Pose always saves the full pose path** (also for poses in sub folders such as `Saves/Person/Pose/don`, in `.var` packages, or beyond the scan limit), so a pose command no longer breaks silently after a reload.
+- A pose command whose saved pose path is missing or unreadable now logs a clear warning (and still falls back to a substitute pose).
+- The pose list now also scans `Saves/Person/Pose` (VaM's Save Pose folder), and every pose folder is scanned with its sub folders (up to 4 levels, 200 folders, 1000 pose files, so a huge library cannot stall VaM).
+- New optional `poses.folders` in `config.json`: extra pose folders relative to the VaM folder (e.g. `["Saves/Person/Pose/don"]`; at most 16, no drive letters, no `..`).
+- Same file name in two folders: the second pose gets its folder in front (`don/sit`), so poses of `Custom/`, `Saves/` and packages never collide.
+- Two buttons: **Add Pose (Custom)** opens `Custom/Atom/Person/Pose`, **Add Pose (Saves)** opens `Saves/Person/Pose`.
+- Pose paths may now be up to 512 characters (200 before), so long `.var` paths are accepted.
+- Saving a command that already exists says clearly that it was **updated (overwritten)** and shows the old pose.
+
+## Not solved / unclear
+
+- **VaM's built-in "Save Pose" target folder cannot be changed by a plugin; AIBody can only read from more folders (Saves/Person/Pose is now scanned).**
+- **`.var` packages are read-only at runtime: poses inside a package can be linked and loaded, but not saved into the package.**
+- **The VaM plugin sandbox forbids starting or restarting programs: the plugin can only write a restart_request file; a restart happens only when AIBody Companion runs with the watchdog (setup task "Autostart with watchdog" or `--watchdog`).**
+- **Unclear: whether "Custom Plugins" on the 2nd addPose click meant VaM's file browser start folder or the atom's Plugins tab; v75 implements the two file browser start folders (Custom / Saves).**
+- **Unclear: the exact VaM-side cause of the 7-second UDP drop still needs a log with Verbose log on; v75 only makes the companion side recover (socket rebind, watchdog).**
+- **Not verified in VaM yet: FileManagerSecure.GetDirectories on Saves/Person/Pose and Custom/ folders in the sandbox (TODO(verify)); if VaM refuses it, only the top level of each folder is listed.**
+
+Test step: `docs/TEST_PROTOCOL.md` T133.

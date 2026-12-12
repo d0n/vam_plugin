@@ -363,6 +363,36 @@ CHOICES: dict[tuple[str, ...], tuple[str, ...]] = {
 }
 
 CATEGORIES = tuple(DEFAULTS)
+MAX_POSE_FOLDERS = 16  # version 75: config.json poses.folders
+MAX_POSE_FOLDER_CHARS = 260
+
+
+def validate_pose_folders(value: object) -> tuple[list[str], list[str]]:
+    """Version 75: poses.folders = extra pose folders, relative to the VaM folder (e.g. "Saves/Person/Pose/don").
+    No absolute paths, no "..", forward slashes; at most 16. Returns (folders, errors)."""
+    if not isinstance(value, list):
+        return [], ["poses.folders: must be a list of folder paths"]
+    folders: list[str] = []
+    errors: list[str] = []
+    for i, item in enumerate(value):
+        where = f"poses.folders[{i}]"
+        if not isinstance(item, str) or not item.strip():
+            errors.append(f"{where}: not a folder path")
+            continue
+        path = item.strip().replace("\\", "/").strip("/")
+        parts = path.split("/")
+        if ":" in path or ".." in parts or len(path) > MAX_POSE_FOLDER_CHARS:
+            errors.append(f"{where}: must be a folder below the VaM folder (no drive, no '..', at most {MAX_POSE_FOLDER_CHARS} characters)")
+            continue
+        if path.lower() in (f.lower() for f in folders):
+            continue
+        if len(folders) >= MAX_POSE_FOLDERS:
+            errors.append(f"{where}: more than {MAX_POSE_FOLDERS} folders, ignored")
+            continue
+        folders.append(path)
+    return folders, errors
+
+
 PLUGIN_CATEGORIES = ("connection", "engines", "mic", "body", "advanced", "ui", "poses", "characters")  # written by the plugin
 COMPANION_CATEGORIES = ("ai", "remote", "setup")  # read only by this app, preserved by the plugin
 
@@ -533,8 +563,12 @@ def validate(data: Any) -> tuple[dict[str, Any], list[str]]:
                 # version 59: v32-v58 starter commands become the new built-in set (pose_commands.migrate_builtins)
                 result["poses"] = {"commands": pose_commands.migrate_builtins(commands) or pose_commands.starter_entries()}
                 errors += pose_errors
+            if "folders" in section:   # version 75: extra pose folders the plugin scans (below the VaM folder)
+                folders, folder_errors = validate_pose_folders(section["folders"])
+                result.setdefault("poses", {})["folders"] = folders
+                errors += folder_errors
             for key in section:
-                if key != "commands":
+                if key not in ("commands", "folders"):
                     errors.append(f"poses: unknown key {key!r}")
             continue
         if cat == "body":

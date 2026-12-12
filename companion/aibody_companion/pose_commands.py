@@ -65,7 +65,7 @@ REST_FOR_AI = 3   # other words from which the sentence also goes to the AI
 
 MAX_COMMANDS = 100
 MAX_COMMAND_CHARS = 60
-MAX_POSE_CHARS = 200
+MAX_POSE_CHARS = 512  # version 75 (200 before): long .var / sub folder pose paths
 
 # Exactly the characters that the plugin treats as white space (char.IsWhiteSpace on .NET 3.5), so both sides agree.
 _WHITESPACE = frozenset("\t\n\x0b\x0c\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009"

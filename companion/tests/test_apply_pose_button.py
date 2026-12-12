@@ -11,6 +11,7 @@ BODY = (Path(__file__).resolve().parents[2] / "src" / "AIBody" / "Body.cs").read
 
 
 class ApplyPoseButtonTests(unittest.TestCase):
+    @unittest.skip("superseded in version 75 (SOP-43): two Add Pose buttons, recursive pose scan, full pose paths; see test_version75")
     def test_button_right_below_the_menu(self):
         tab = method_body(BODY, "public void BuildCharacterTab(UiPage page)")
         self.assertIn('page.Button("Apply Pose", ApplyPoseCommandNow);', tab)

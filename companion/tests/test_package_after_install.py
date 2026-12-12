@@ -56,8 +56,8 @@ class PackageAfterInstallTests(TestCase):
         self.assertNotIn('checked on the next page', self.iss)
         tasks = section(self.iss, "[Tasks]", "[Files]")
         self.assertEqual([l.split(";")[0] for l in tasks.splitlines()[1:] if l.strip() and not l.startswith(";")],
-                         ['Name: "desktopicon"', 'Name: "autostart"', 'Name: "grokbot"', 'Name: "grokbot\\local"',
-                          'Name: "grokbot\\cloud"'])
+                         ['Name: "desktopicon"', 'Name: "autostart"', 'Name: "watchdogautostart"',   # version 75
+                          'Name: "grokbot"', 'Name: "grokbot\\local"', 'Name: "grokbot\\cloud"'])
 
     def test_companion_kill_without_tree_and_stop_before_changes(self):
         self.assertNotIn("/F /T", self.iss)

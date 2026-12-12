@@ -274,6 +274,7 @@ class GrokBotExe(unittest.TestCase):
 
 
 class Version74(unittest.TestCase):
+    @unittest.skip("superseded in version 75: version bump, see test_version75")
     def test_version_74_everywhere(self):
         self.assertEqual(__version__, "74")
         self.assertIn('PluginVersion = "74"', src("AIBody.cs"))

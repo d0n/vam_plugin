@@ -1233,3 +1233,13 @@ Report: a burst of late answers, answers to old sentences after unfreezing, a st
 7. Let the AI talk with expressions (normal conversation): the expressions are visible during the answer.
 Report: an expression that shows nothing, Auto Expressions left off after Reset expression, a missing button.
 
+## T133 - Bridge watchdog, Companion not responding, full pose paths, Saves/Person/Pose (version 75)
+1. Install with the task **Autostart with watchdog** ticked (Grok Bot options unchecked). Sign out and in: AIBody Companion runs; Task Manager shows two "AIBody Companion.exe" processes (watchdog + companion).
+2. End the companion child process in Task Manager: within about 5-10 s it runs again; `Saves/PluginData/AIBody/logs/crash-<timestamp>.log` names the exit code and holds the last lines of companion.log.
+3. `logs/companion.alive` is rewritten every 5 s while the companion runs.
+4. Close the companion (tray > Quit) while VaM runs: after about 15 s the plugin status shows **Companion not responding**; after 60 s the watchdog restarts it (restart_request) and the plugin reconnects by itself.
+5. With VaM closed and the companion running for 5 minutes, companion.log does not show a "Speech backlog" / "Utterance held" line every 10 s.
+6. **Add Pose (Saves)** opens Saves/Person/Pose; choose a pose in a sub folder (e.g. Saves/Person/Pose/don), save a command, reload the plugin: the command still applies that pose; config.json poses.commands holds the full path.
+7. Save the same command again with another pose: the note says **updated (overwritten)** with the old pose.
+8. Rename the linked pose file and apply the command: the log shows "the saved pose path was not found or is unreadable" and a substitute pose is used.
+9. Add `"folders": ["Saves/Person/Pose/don"]` to config.json poses and press Reload poses: the Poses line lists that folder.

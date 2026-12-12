@@ -5,6 +5,8 @@ Add Pose, the right column, and tool calls the model writes into its text (they 
 """
 from __future__ import annotations
 
+import unittest
+
 import json
 import re
 import tempfile
@@ -238,6 +240,7 @@ class PoseCommandTests(TestCase):
     def setUp(self):
         self.body = source("Body.cs")
 
+    @unittest.skip("superseded in version 75 (SOP-43): two Add Pose buttons, recursive pose scan, full pose paths; see test_version75")
     def test_pose_command_menu_is_scrollable(self):
         tab = method_body(self.body, "public void BuildCharacterTab(UiPage page)")
         self.assertIn("page.ScrollablePopup(_poseCommandChoiceJson);\n", tab.replace("\r\n", "\n"))
