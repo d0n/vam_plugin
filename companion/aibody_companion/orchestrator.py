@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, body_tools, bridge as bridge_module, logsetup, pose_commands, protocol, voice_mute, wakeup
+from .program_trigger import ProgramTriggers
 from .atomicfile import atomic_copy
 from .audio import (
     BargeInRule,
@@ -271,6 +272,8 @@ class Companion:
         self._last_held_log = -1e9
         self._held_unlogged = 0
         self._last_alive = -1e9
+        # version 76: start_program-<name> trigger files of the plugin (Saves/PluginData/AIBody/triggers)
+        self.program_triggers: ProgramTriggers | None = ProgramTriggers(config.vam_root, clock=self._clock) if config.vam_root else None
         self._held_input: list[tuple[str, Any, float | None]] = []
         self._last_input: tuple[str, Any, float | None] | None = None
         self._answer_dropped = False
@@ -343,6 +346,7 @@ class Companion:
         self._drain_results()
         self._log_backlog()
         self._write_alive()
+        self._program_triggers_tick()
         self._maybe_nudge()
         self._maybe_scene_event()
         self._maybe_emotion()
@@ -1872,6 +1876,15 @@ class Companion:
             log.warning("Speech backlog: %d clip(s) not started for %.0f s or more expired (given up; the plugin "
                         "is not playing them)", len(old), BACKLOG_EXPIRE_S)
         return len(old)
+
+    def _program_triggers_tick(self) -> None:
+        """Version 76: starts the programs the plugin asked for (start_program-<name> files) and deletes the files."""
+        if self.program_triggers is None:
+            return
+        try:
+            self.program_triggers.tick()
+        except Exception as e:  # noqa: BLE001 - never stops the main loop
+            log.warning("Start program: trigger folder check failed: %s", e)
 
     def _write_alive(self) -> None:
         """Version 75 (SOP-42): logs/companion.alive every ALIVE_EVERY_S (time and PID) for winapp --watchdog."""

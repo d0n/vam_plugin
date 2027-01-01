@@ -27,6 +27,15 @@ namespace AIBody
         private bool _notRespondingLogged;
         private bool _restartRequested;
         private FileTransport _file;
+        // Version 76: generic program start through a file trigger. The plugin writes an empty file
+        // start_program-<name>.trigger into TriggerDir; AIBody Companion finds the program, starts it and always deletes
+        // the file (the plugin itself cannot start programs in VaM's sandbox).
+        public const string TriggerDir = DataRoot + "/triggers";
+        public const string StartProgramPrefix = "start_program-";
+        public const string StartProgramExtension = ".trigger";
+        public const int MaxProgramNameChars = 120;
+        public const string ProgramToStartLabel = "Program to start";
+        private JSONStorableString _programJson;
 
         private readonly MVRScript _plugin;
         private readonly string _pluginVersion;
@@ -333,6 +342,10 @@ namespace AIBody
 
             _plugin.RegisterAction(new JSONStorableAction("Reconnect", Restart));
             _plugin.RegisterAction(new JSONStorableAction("Request Companion restart", RequestCompanionRestart));   // version 75
+            // Version 76: "Program to start" (saved with the scene, settable by triggers) + action "Start program".
+            _programJson = new JSONStorableString(ProgramToStartLabel, "");
+            _plugin.RegisterString(_programJson);
+            _plugin.RegisterAction(new JSONStorableAction("Start program", StartProgramFromField));
         }
 
         public const string XaiTokenLabel = "XAI API Token";
@@ -1076,6 +1089,12 @@ namespace AIBody
             page.Header("<b>Connection</b>");
             page.Toggle(_networkJson);
             page.Slider(_filePollJson, FilePollLabel);
+            if (_programJson != null)   // version 76: program start through the companion (file trigger)
+            {
+                page.Header("<b>Programs</b>");
+                page.TextInput(_programJson);
+                page.Button("Start program", StartProgramFromField);
+            }
         }
 
         // ---------------------------------------------------------------- shared settings file
@@ -1654,6 +1673,43 @@ namespace AIBody
                 Log.Info("Companion restart requested (outbox restart_request; only the watchdog autostart acts on it)");
             }
             catch (Exception e) { Log.Warn("Companion restart request could not be written: " + e.Message); }
+        }
+
+        /// <summary>Version 76: the trigger file name for a program name (start_program-NAME.trigger), or null when the name
+        /// is empty, too long or holds a character a Windows file name cannot have.</summary>
+        public static string ProgramTriggerName(string program)
+        {
+            string p = (program ?? "").Trim();
+            if (p.Length == 0 || p.Length > MaxProgramNameChars || p == "." || p == ".." || p.EndsWith(".")) return null;
+            foreach (char c in p)
+                if (c < ' ' || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|')
+                    return null;
+            return StartProgramPrefix + p + StartProgramExtension;
+        }
+
+        /// <summary>Version 76: the action "Start program" and the button: starts the program named in "Program to start".</summary>
+        public void StartProgramFromField()
+        {
+            string error = StartProgram(_programJson != null ? _programJson.val : "");
+            if (error != null) Log.Warn("Start program: " + error);
+        }
+
+        /// <summary>Version 76: writes the empty trigger file start_program-NAME.trigger into TriggerDir; AIBody Companion
+        /// (no whitelist) looks the program up, starts it and deletes the file. Returns null or why nothing was written.</summary>
+        public string StartProgram(string program)
+        {
+            string name = ProgramTriggerName(program);
+            if (name == null) return "'" + (program ?? "") + "' is not a usable program name (empty, over " + MaxProgramNameChars
+                + " characters, or one of / \\ : * ? \" < > |)";
+            try
+            {
+                FileManagerSecure.CreateDirectory(TriggerDir);
+                FileManagerSecure.WriteAllText(TriggerDir + "/" + name, "");
+                Log.Info("Start program: trigger " + TriggerDir + "/" + name + " written (AIBody Companion starts '" + program.Trim()
+                    + "' and deletes the file" + (AppSeen ? "" : "; the companion is not connected right now, so it starts once the companion runs") + ")");
+                return null;
+            }
+            catch (Exception e) { return "the trigger file could not be written: " + e.Message; }
         }
 
         // ---------------------------------------------------------------- frame loop

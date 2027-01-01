@@ -460,8 +460,7 @@ namespace AIBody
                 page.ScrollablePopup(_poseCommandChoiceJson);
                 page.Button("Apply Pose", ApplyPoseCommandNow);   // version 52: the only way the menu applies a pose
             }
-            page.Button("Add Pose (Custom)", StartAddPoseCustom);   // version 75: two start folders
-            page.Button("Add Pose (Saves)", StartAddPoseSaves);
+            page.Button("Add Pose", StartAddPose);   // version 76: ONE button, VaM's own pose browser (replaces v75's two)
             if (_addPosePose != null)
             {
                 page.Header(NewPoseCommandLabel);   // the label of the field below
@@ -481,8 +480,11 @@ namespace AIBody
         public const string NewPoseCommandLabel = "New pose command";
         /// <summary>Where Add Pose opens VaM's file browser (VaM's own pose folder, PoseController.PoseFolders[0]).</summary>
         public const string PoseBrowseFolder = "Custom/Atom/Person/Pose";
-        /// <summary>Version 75: where Add Pose (Saves) opens the file browser (VaM's Save Pose folder).</summary>
+        /// <summary>Version 76: the second user pose folder in the browser's shortcut list (where VaM's Save Pose writes).</summary>
         public const string PoseBrowseFolderSaves = "Saves/Person/Pose";
+        /// <summary>Version 76: the folders whose shortcuts (the folder itself plus every .var package that has it, as VaM's
+        /// Load Pose shows them) Add Pose gives VaM's file browser.</summary>
+        public static readonly string[] PoseBrowseShortcutFolders = { PoseBrowseFolder, PoseBrowseFolderSaves };
 
         /// <summary>Info for the tab "AI Character" in the big field on the left.</summary>
         public string CharacterInfoText()
@@ -704,7 +706,7 @@ namespace AIBody
                 + "(\"please sit down now\"; not after \"don't\" or \"never\"). Any command whose pose file is missing or broken loads "
                 + "a random pose of the idle pool instead (substitute; failed files and the current pose skipped), else the Idle default pose. Choosing an entry in <b>Pose command</b> only selects it; <b>Apply Pose</b> applies it (as often as "
                 + "you press it). A pose is loaded once and the idle head motion holds still for a second meanwhile; while Dollmaster "
-                + "is active it poses the body and pose commands wait. Only pose presets (.vap) work. <b>Add Pose (Custom)</b> / <b>Add Pose (Saves)</b> open VaM's file browser in " + PoseBrowseFolder + " / " + PoseBrowseFolderSaves + ": choose the pose file, then type "
+                + "is active it poses the body and pose commands wait. Only pose presets (.vap) work. <b>Add Pose</b> opens VaM's own file browser like VaM's Load Pose (" + PoseBrowseFolder + ", " + PoseBrowseFolderSaves + " and the add-on packages): choose the pose file, then type "
                 + "the spoken command into <b>New pose command</b> (it starts with the file name) and press <b>Save pose command</b>"
                 + " (<b>Cancel Add Pose</b> drops it). <b>Delete Pose</b> removes the command chosen in <b>Pose command</b>. "
                 + "<b>Reset poses</b> puts both people back where the scene placed them, first the AI, then the client. "
@@ -712,23 +714,42 @@ namespace AIBody
         }
 
         /// <summary>Add Pose step 1 (version 42, Don 18:27): VaM's file browser for the pose file (E37).</summary>
-        private void StartAddPoseCustom() { StartAddPose(PoseBrowseFolder); }
-        private void StartAddPoseSaves() { StartAddPose(PoseBrowseFolderSaves); }
-
-        private void StartAddPose(string folder)
+        /// Version 76: one button; VaM's file browser gets the shortcuts of FileManagerSecure.GetShortCutsForDirectory for
+        /// each PoseBrowseShortcutFolders entry (the user folder and every add-on package that has it, E37), so it shows
+        /// the same combined view of user folders and AddonPackages (.var) as VaM's own Load Pose.
+        private void StartAddPose()
         {
+            string folder = PoseBrowseFolder;
             if (_poses == null) { Note("<color=red>Add Pose: PoseController missing</color>", true); return; }
             try
             {
                 // E37: vam-timeline calls GetMediaPathDialog(callback, ext, folder, false, true) on 1.20+; false = only
                 // VaM's folders and packages (a file outside VaM could not be loaded in the sandbox anyway).
-                SuperController.singleton.GetMediaPathDialog(OnPoseFileChosen, "vap", folder, false, true);
-                Note("Add Pose: choose the pose file in VaM's file browser (" + folder + ").", false);
+                List<ShortCut> shortCuts = PoseBrowserShortCuts();
+                SuperController.singleton.GetMediaPathDialog(OnPoseFileChosen, "vap", folder, false, true, false, null, false, shortCuts);
+                Note("Add Pose: choose the pose file in VaM's file browser (user folders and add-on packages).", false);
             }
             catch (Exception e)
             {
                 Note("<color=red>Add Pose: the file browser could not open: " + e.Message + "</color>", true);
             }
+        }
+
+        /// <summary>Version 76: the browser shortcuts of all PoseBrowseShortcutFolders (a folder that cannot be listed is
+        /// skipped; an empty list still opens the browser in PoseBrowseFolder).</summary>
+        private static List<ShortCut> PoseBrowserShortCuts()
+        {
+            List<ShortCut> all = new List<ShortCut>();
+            foreach (string f in PoseBrowseShortcutFolders)
+            {
+                try
+                {
+                    List<ShortCut> some = FileManagerSecure.GetShortCutsForDirectory(f);
+                    if (some != null) all.AddRange(some);
+                }
+                catch (Exception e) { Log.Debug("Add Pose: no shortcuts for " + f + ": " + e.Message); }
+            }
+            return all;
         }
 
         /// <summary>Add Pose step 2: the file is chosen; the field asks for the spoken command.</summary>
@@ -847,16 +868,7 @@ namespace AIBody
             if (_poses == null || root == null) return;
             JSONClass poses = root["poses"] as JSONClass;
             JSONArray list = poses != null ? poses["commands"] as JSONArray : null;
-            // Version 75: optional poses.folders = extra pose folders (relative to the VaM folder), scanned recursively.
-            JSONArray folderList = poses != null ? poses["folders"] as JSONArray : null;
-            List<string> extra = new List<string>();
-            if (folderList != null) for (int i = 0; i < folderList.Count; i++) extra.Add(folderList[i].Value);
-            if (extra.Count != _poses.ExtraFolders.Count || string.Join("|", extra.ToArray()) != string.Join("|", _poses.ExtraFolders.ToArray()))
-            {
-                _poses.SetExtraFolders(extra);
-                _poses.ScanPoseFiles();
-                _poolDirty = true;
-            }
+            // Version 76: a poses.folders list of version 75 is ignored (and dropped on the next save).
             PoseVocabulary v = _poses.Vocabulary;
             v.Clear();
             if (list != null)
@@ -1163,12 +1175,6 @@ namespace AIBody
                 }
             }
             poses["commands"] = commands;
-            if (_poses != null && _poses.ExtraFolders.Count > 0)   // version 75: keep poses.folders
-            {
-                JSONArray folders = new JSONArray();
-                for (int i = 0; i < _poses.ExtraFolders.Count; i++) folders.Add(new JSONData(_poses.ExtraFolders[i]));
-                poses["folders"] = folders;
-            }
             root["poses"] = poses;
             if (Characters != null) Characters.WriteSettings(root);
         }

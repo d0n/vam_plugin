@@ -25,8 +25,10 @@ public partial class SuperController : MonoBehaviour
     public CameraTarget centerCameraTarget;                           // E12 L647 (the player's view; .transform)
     public List<Atom> GetAtoms() { return null; }                     // E12 L180, L759, L797
     // E37 (vam-timeline ImportExportScreen.cs L200/L202): VaM's file browser; picks a file and calls back with its path.
+    // Version 76: the long form with the shortcut list (E37 L200: ..., false, true, false, null, false, shortcuts).
     public void GetMediaPathDialog(FileBrowserCallback callback, string filter = "", string suggestedFolder = null,
-        bool fullComputerBrowse = true, bool showDirs = true) { }
+        bool fullComputerBrowse = true, bool showDirs = true, bool showKeepOpt = false, string fileRemovePrefix = null,
+        bool hideExtenstion = false, List<MVR.FileManagementSecure.ShortCut> shortCuts = null) { }
 }
 
 public delegate void FileBrowserCallback(string path);                // E37 (callback of GetMediaPathDialog)
@@ -205,7 +207,12 @@ namespace MVR.FileManagementSecure                                    // E15 (of
         public static void CreateDirectory(string path) { }                                        // E10, E11
         public static string[] GetFiles(string dir) { return null; }                               // E11
         public static string NormalizePath(string path) { return path; }                           // E37 (vam-timeline ImportExportScreen.cs L214)
+        // E37 (vam-timeline ImportExportScreen.cs L199, official API doc E15): the file browser shortcuts of a folder
+        // (the folder itself plus every add-on package that has it), version 76 Add Pose.
+        public static List<ShortCut> GetShortCutsForDirectory(string dir, bool allowNavigationAboveRegularDirectories = false,
+            bool useFullPaths = false, bool generateAllFlattenedShortcut = false, bool includeRegularDirsInFlattenedShortcut = false) { return null; }
     }
+    public partial class ShortCut { }                                                              // E37 (only passed through)
 }
 
 namespace SimpleJSON

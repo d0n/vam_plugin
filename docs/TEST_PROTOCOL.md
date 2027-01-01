@@ -1243,3 +1243,15 @@ Report: an expression that shows nothing, Auto Expressions left off after Reset 
 7. Save the same command again with another pose: the note says **updated (overwritten)** with the old pose.
 8. Rename the linked pose file and apply the command: the log shows "the saved pose path was not found or is unreadable" and a substitute pose is used.
 9. Add `"folders": ["Saves/Person/Pose/don"]` to config.json poses and press Reload poses: the Poses line lists that folder.
+
+
+## T134 - One Add Pose button with VaM's file browser, program start trigger (version 76)
+1. Tab AI Character: there is exactly ONE **Add Pose** button (no Add Pose (Custom) / (Saves)). Press it: VaM's file browser opens in Custom/Atom/Person/Pose and its shortcut list shows Custom/Atom/Person/Pose, Saves/Person/Pose and the add-on packages that have pose folders.
+2. Choose a pose inside a .var package, save a command, reload the plugin: the command still applies the pose; config.json poses.commands holds the package path (Author.Package.N:/...).
+3. Choose a pose in a sub folder of Saves/Person/Pose: same result with the full path.
+4. The Poses line of the info field lists only the top level of Custom/Atom/Person/Pose and Custom/Atom/Person/Pose/AIBody; a v75 poses.folders entry in config.json causes no warning and is gone after the next Save pose command.
+5. Tab Config > Programs: type "notepad" into **Program to start** and press **Start program**: Notepad opens within about a second; Saves/PluginData/AIBody/triggers/ is empty again.
+6. Type a name that does not exist and press **Start program**: nothing starts, the trigger file is deleted anyway and companion.log shows "Start program: ... not found".
+7. A scene trigger calling the action **Start program** (after setting **Program to start**) does the same.
+8. With the companion closed, press **Start program**: the trigger file stays; start the companion: the program starts and the file is deleted.
+9. The automatic restart_request after 60 s and the watchdog behave as in T133.

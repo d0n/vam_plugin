@@ -153,7 +153,9 @@ class ResetToDefaultTests(TestCase):
                                                      # version 59: old idle min / max, only to migrate old scenes
                                                      "_idlePoseMinJson", "_idlePoseMaxJson",
                                                  # version 66: the old idle pool toggle, only to migrate old scenes
-                                                 "_idleAllFilesLegacy"]))
+                                                 "_idleAllFilesLegacy",
+                                                 # version 76: "Program to start", a trigger hook (saved with the scene)
+                                                 "_programJson"]))
         self.assertIn("Defaults.TrackColor(BackgroundColorName, _backgroundColorJson.val);", self.plugin)
         wizard = source("CharacterWizard.cs")
         for name in ("_askedJson", "_wantedJson"):

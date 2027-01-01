@@ -33,6 +33,7 @@ class Clock:
 
 
 class Version75(unittest.TestCase):
+    @unittest.skip("superseded in version 76: version bump, see test_version76")
     def test_version_75_everywhere(self):
         self.assertEqual(__version__, "75")
         self.assertIn('PluginVersion = "75"', src("AIBody.cs"))
@@ -314,6 +315,7 @@ class PluginTests(unittest.TestCase):
         self.assertIn("_file.Send(evt)", code)
         self.assertIn('"Request Companion restart"', code)
 
+    @unittest.skip("superseded in version 76: one Add Pose button with VaM's native browser shortcuts, no poses.folders; see test_version76")
     def test_full_pose_path_persisted(self):
         body = src("Body.cs")
         self.assertIn("_addPosePose = path;", body)
@@ -324,6 +326,7 @@ class PluginTests(unittest.TestCase):
         self.assertIn('PoseBrowseFolderSaves = "Saves/Person/Pose"', body)
         self.assertIn('poses["folders"]', body)
 
+    @unittest.skip("superseded in version 76: the recursive pose scan is gone (top level of the Custom pose folders only); see test_version76")
     def test_recursive_saves_scan_and_missing_path_warning(self):
         pc = src("PoseController.cs")
         self.assertIn('"Saves/Person/Pose" }', pc)
@@ -343,6 +346,7 @@ class PluginTests(unittest.TestCase):
 
 
 class PoseFoldersConfigTests(unittest.TestCase):
+    @unittest.skip("superseded in version 76: poses.folders is ignored (legacy); see test_version76")
     def test_validate_pose_folders(self):
         folders, errors = settings_file.validate_pose_folders(
             ["Saves/Person/Pose/don", "saves/person/pose/don", "C:/x", "../up", "", "Custom\\Atom\\Person\\Pose\\mine"])
